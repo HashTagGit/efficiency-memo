@@ -1,4 +1,4 @@
-use crate::local_schedule::minute_in_window;
+use crate::{desktop_pet::{self, ReminderKind}, local_schedule::minute_in_window};
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, SecondsFormat, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -1062,14 +1062,21 @@ pub(crate) fn claim_pause_hydrate_reminders(
 
 #[tauri::command]
 pub(crate) fn act_on_pause_hydrate_reminder(input: ReminderActionInput, app: AppHandle) -> Result<(), String> {
-    apply_action(input, &mut connection(&app)?)
+    let kind = match input.kind.as_str() {
+        "break" => ReminderKind::Break,
+        "hydration" => ReminderKind::Hydration,
+        _ => return Err("invalid-action".into()),
+    };
+    apply_action(input, &mut connection(&app)?)?;
+    desktop_pet::resolve_reminder(&app, kind);
+    Ok(())
 }
 
 #[tauri::command]
 pub(crate) fn complete_natural_break(input: NaturalBreakInput, local_date: String, app: AppHandle) -> Result<bool, String> {
     let completed = complete_natural_break_record_at_date(input, &local_date, &mut connection(&app)?)?;
     if completed {
-        crate::desktop_pet::resolve_natural_break(&app);
+        desktop_pet::resolve_reminder(&app, ReminderKind::Break);
     }
     Ok(completed)
 }

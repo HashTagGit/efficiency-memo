@@ -45,7 +45,7 @@ extern "system" {
 
 #[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum ReminderKind {
+pub(crate) enum ReminderKind {
     Break,
     Hydration,
     CheckIn,
@@ -160,8 +160,8 @@ impl Queue {
         self.items.pop_front().map(|item| item.reminder)
     }
 
-    fn remove_movement_reminder(&mut self) -> bool {
-        let Some(index) = self.items.iter().position(|item| item.reminder.kind == ReminderKind::Break) else {
+    fn remove_reminder(&mut self, kind: ReminderKind) -> bool {
+        let Some(index) = self.items.iter().position(|item| item.reminder.kind == kind) else {
             return false;
         };
         if index == 0 {
@@ -319,20 +319,20 @@ pub(crate) fn destroy_window(app: &AppHandle) {
     }
 }
 
-pub(crate) fn resolve_natural_break(app: &AppHandle) {
+pub(crate) fn resolve_reminder(app: &AppHandle, kind: ReminderKind) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
         let state = handle.state::<PetQueue>();
         let mut queue = state.0.lock().expect("desktop pet queue poisoned");
-        if queue.remove_movement_reminder() {
+        if queue.remove_reminder(kind) {
             if let Some(window) = handle.get_webview_window(LABEL) {
                 if let Err(error) = queue.publish(&window) {
-                    eprintln!("WARN: Could not update the desktop pet after a natural break: {error}");
+                    eprintln!("WARN: Could not update the desktop pet after resolving a reminder: {error}");
                 }
             }
         }
     }) {
-        eprintln!("WARN: Could not update the desktop pet after a natural break: {error}");
+        eprintln!("WARN: Could not update the desktop pet after resolving a reminder: {error}");
     }
 }
 
@@ -1099,26 +1099,26 @@ mod tests {
     }
 
     #[test]
-    fn resolving_a_natural_break_preserves_the_next_reminder() {
-        for current in [true, false] {
+    fn resolving_a_reminder_preserves_the_other_reminder() {
+        for (resolved, remaining, current) in [
+            (ReminderKind::Break, ReminderKind::Hydration, true),
+            (ReminderKind::Break, ReminderKind::Hydration, false),
+            (ReminderKind::Hydration, ReminderKind::Break, true),
+            (ReminderKind::Hydration, ReminderKind::Break, false),
+        ] {
             let mut queue = Queue::default();
-            let movement = PetReminder { kind: ReminderKind::Break, title: "Move".into(), body: String::new() };
-            let hydration = PetReminder { kind: ReminderKind::Hydration, title: "Water".into(), body: String::new() };
-            if current {
-                queue.push(movement);
-                queue.push(hydration);
-            } else {
-                queue.push(hydration);
-                queue.push(movement);
+            let kinds = if current { [resolved, remaining] } else { [remaining, resolved] };
+            for kind in kinds {
+                queue.push(PetReminder { kind, title: String::new(), body: String::new() });
             }
             let saving = queue.items.front().map(|item| item.id);
             queue.saving_action = saving;
-            assert!(queue.remove_movement_reminder());
+            assert!(queue.remove_reminder(resolved));
             let view = queue.snapshot().unwrap();
             assert_eq!(view.count, 1);
-            assert!(matches!(view.current.unwrap().reminder.kind, ReminderKind::Hydration));
+            assert!(view.current.unwrap().reminder.kind == remaining);
             assert_eq!(queue.saving_action, if current { None } else { saving });
-            assert!(!queue.remove_movement_reminder());
+            assert!(!queue.remove_reminder(resolved));
         }
     }
 
