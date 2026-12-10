@@ -90,20 +90,24 @@ export function DesktopPet() {
     return () => window.clearTimeout(timer);
   }, [reminderId]);
 
+  const confirmedId = useRef<number | null>(null);
   useEffect(() => {
-    if (reminderId === undefined || revealedId !== reminderId) return;
+    if (reminderId === undefined || revealedId !== reminderId || held || confirmedId.current === reminderId) return;
+    const id = reminderId;
     let frame = 0;
-    let sent = false;
+    let active = true;
     function confirm() {
+      if (confirmedId.current === id) return;
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(() => {
         frame = window.requestAnimationFrame(() => {
           const bounds = bubble.current?.getBoundingClientRect();
-          if (sent || document.hidden || !bounds || !bounds.width || !bounds.height
+          if (!active || confirmedId.current === id || document.hidden || !bounds || !bounds.width || !bounds.height
             || bounds.left < 0 || bounds.top < 0 || bounds.right > window.innerWidth || bounds.bottom > window.innerHeight) return;
-          sent = true;
-          void invoke<boolean>("confirm_desktop_pet_reminder_shown", { id: reminderId })
-            .then((confirmed) => { sent = confirmed; }).catch(() => { sent = false; });
+          confirmedId.current = id;
+          void invoke<boolean>("confirm_desktop_pet_reminder_shown", { id })
+            .then((confirmed) => { if (!confirmed && confirmedId.current === id) confirmedId.current = null; })
+            .catch(() => { if (confirmedId.current === id) confirmedId.current = null; });
         });
       });
     }
@@ -111,11 +115,12 @@ export function DesktopPet() {
     window.addEventListener("resize", confirm);
     document.addEventListener("visibilitychange", confirm);
     return () => {
+      active = false;
       window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", confirm);
       document.removeEventListener("visibilitychange", confirm);
     };
-  }, [reminderId, revealedId]);
+  }, [reminderId, revealedId, held]);
 
   useEffect(() => {
     if (!wave) return;
@@ -141,7 +146,7 @@ export function DesktopPet() {
     setWave(now);
   }
 
-  const gestureHandlers = useDesktopPetGestures(!current && !view.mini, tap, (pressed) => {
+  const gestureHandlers = useDesktopPetGestures(!view.mini, tap, (pressed) => {
     if (pressed) interrupt();
     setHeld(pressed);
   });
@@ -185,7 +190,7 @@ export function DesktopPet() {
         type="button"
         className={`desktop-pet-avatar touch-none rounded-md ${held ? "outline-none" : "focus-visible:outline-2 focus-visible:outline-focus-ring"}`}
         aria-label={t(view.mini ? "peek" : "name")}
-        data-draggable={!current && !view.mini}
+        data-draggable={!view.mini}
         {...gestureHandlers}
         onClick={(event) => {
           if (view.mini) void invoke("peek_desktop_pet").catch((error) => console.warn("Desktop pet could not peek.", error));

@@ -250,3 +250,61 @@ it("honours a per-pet sleeping frame for a single-sheet pet", () => {
   const { container } = render(<PetSprite pet={pet} pose="sleeping" />);
   expect(container.querySelector("[data-pet-frame]")?.getAttribute("data-pet-frame")).toBe("0:3");
 });
+
+it("allows dragging the pet while a reminder bubble is open without triggering a tap wave", async () => {
+  render(<DesktopPet />);
+  const [publish] = connect.mock.lastCall ?? [];
+  act(() => publish({
+    current: { id: 41, kind: "hydration", title: "Hydration", body: "Time for water." },
+    count: 1,
+  }));
+  const region = await screen.findByRole("region", { name: "Hydration" }, { timeout: 2000 });
+  const avatar = screen.getByRole("button", { name: "EfficiencyMemo desktop pet" });
+  expect(avatar.getAttribute("data-draggable")).toBe("true");
+
+  fireEvent.pointerDown(avatar, { pointerId: 1, button: 0, screenX: 100, screenY: 100 });
+  fireEvent.pointerMove(avatar, { pointerId: 1, screenX: 102, screenY: 100 });
+  fireEvent.pointerUp(avatar, { pointerId: 1, screenX: 102, screenY: 100 });
+  expect(invoke).not.toHaveBeenCalledWith("drag_desktop_pet", expect.anything());
+  expect(screen.getByRole("img").querySelector("[data-pose]")?.getAttribute("data-pose")).toBe("alert");
+
+  fireEvent.pointerDown(avatar, { pointerId: 2, button: 0, clientX: 180, clientY: 174, screenX: 100, screenY: 100 });
+  fireEvent.pointerMove(avatar, { pointerId: 2, screenX: 112, screenY: 108 });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("drag_desktop_pet", {
+    phase: "start",
+    anchor: { x: 180 / window.innerWidth, y: 174 / window.innerHeight },
+  }));
+  fireEvent.pointerMove(avatar, { pointerId: 2, screenX: 130, screenY: 120 });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("drag_desktop_pet", { phase: "move" }));
+  fireEvent.pointerUp(avatar, { pointerId: 2, screenX: 130, screenY: 120 });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("drag_desktop_pet", { phase: "end" }));
+
+  expect(screen.getByRole("region", { name: "Hydration" })).toBe(region);
+  expect(screen.getByRole("img").querySelector("[data-pose]")?.getAttribute("data-pose")).toBe("alert");
+});
+
+it("confirms a newly revealed reminder once an in-flight drag finishes", async () => {
+  vi.mocked(invoke).mockImplementation(async (command) => command === "confirm_desktop_pet_reminder_shown" ? true : undefined);
+  const rectSpy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    x: 8, y: 8, left: 8, top: 8, right: 216, bottom: 130, width: 208, height: 122, toJSON: () => ({}),
+  });
+  try {
+    render(<DesktopPet />);
+    const [publish] = connect.mock.lastCall ?? [];
+    const avatar = screen.getByRole("button", { name: "EfficiencyMemo desktop pet" });
+
+    act(() => publish({
+      current: { id: 52, kind: "daily-review", title: "Daily review", body: "Review today." },
+      count: 1,
+    }));
+    fireEvent.pointerDown(avatar, { pointerId: 3, button: 0, screenX: 50, screenY: 50 });
+    fireEvent.pointerMove(avatar, { pointerId: 3, screenX: 60, screenY: 50 });
+    expect(await screen.findByRole("region", { name: "Daily review" }, { timeout: 2000 })).toBeTruthy();
+    expect(invoke).not.toHaveBeenCalledWith("confirm_desktop_pet_reminder_shown", expect.anything());
+
+    fireEvent.pointerUp(avatar, { pointerId: 3, screenX: 60, screenY: 50 });
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("confirm_desktop_pet_reminder_shown", { id: 52 }));
+  } finally {
+    rectSpy.mockRestore();
+  }
+});

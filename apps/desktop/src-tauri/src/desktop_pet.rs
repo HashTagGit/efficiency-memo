@@ -93,11 +93,19 @@ pub(crate) struct PetView {
     dock: Option<DockSide>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DragState {
+    offset: PhysicalPosition<f64>,
+    expanded: bool,
+    dock_left: bool,
+    moved: bool,
+}
+
 #[derive(Default)]
 struct Queue {
     enabled: bool,
     hidden: bool,
-    drag_offset: Option<PhysicalPosition<f64>>,
+    drag: Option<DragState>,
     items: VecDeque<QueuedReminder>,
     next_id: u32,
     displayed: VecDeque<String>,
@@ -177,7 +185,25 @@ impl Queue {
     }
 
     fn is_dragging(&self) -> bool {
-        self.drag_offset.is_some()
+        self.drag.is_some()
+    }
+
+    fn start_drag(&mut self, anchor: Option<DragAnchor>) -> std::io::Result<()> {
+        if !self.enabled || self.hidden || self.mini.is_some() {
+            return Err(std::io::Error::other("Desktop pet cannot start dragging"));
+        }
+        let anchor = anchor
+            .filter(|value| (0.0..=1.0).contains(&value.x) && (0.0..=1.0).contains(&value.y))
+            .ok_or_else(|| std::io::Error::other("Invalid desktop pet drag anchor"))?;
+        self.behavior.interrupt(true);
+        let expanded = !self.items.is_empty();
+        self.drag = Some(DragState {
+            offset: PhysicalPosition::new(anchor.x, anchor.y),
+            expanded,
+            dock_left: expanded && self.dock == Some(DockSide::Left),
+            moved: false,
+        });
+        Ok(())
     }
 
     fn snapshot(&self) -> Option<PetView> {
@@ -408,14 +434,55 @@ fn pet_layout(resting: PhysicalPosition<i32>, left: i32, right: i32, dock: Optio
     reminder_bounds(resting, expanded, scale)
 }
 
-fn reminder_bounds(resting: PhysicalPosition<i32>, expanded: bool, scale: f64) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+fn pet_window_size(scale: f64, expanded: bool) -> PhysicalSize<u32> {
     let pixels = |logical: f64| (logical * scale).round() as u32;
-    let rest = pixels(PET_SIZE);
-    if !expanded {
-        return (resting, PhysicalSize::new(rest, rest));
+    if expanded {
+        PhysicalSize::new(pixels(BUBBLE_WIDTH), pixels(BUBBLE_HEIGHT))
+    } else {
+        let rest = pixels(PET_SIZE);
+        PhysicalSize::new(rest, rest)
     }
-    let size = PhysicalSize::new(pixels(BUBBLE_WIDTH), pixels(BUBBLE_HEIGHT));
-    (PhysicalPosition::new(resting.x + rest as i32 - size.width as i32, resting.y + rest as i32 - size.height as i32), size)
+}
+
+fn reminder_bounds(resting: PhysicalPosition<i32>, expanded: bool, scale: f64) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let size = pet_window_size(scale, expanded);
+    if !expanded {
+        return (resting, size);
+    }
+    let rest = (PET_SIZE * scale).round() as i32;
+    (PhysicalPosition::new(resting.x + rest - size.width as i32, resting.y + rest - size.height as i32), size)
+}
+
+fn drag_bounds(
+    cursor: PhysicalPosition<f64>,
+    drag: DragState,
+    scale: f64,
+) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
+    let size = pet_window_size(scale, drag.expanded);
+    let position = PhysicalPosition::new(
+        (cursor.x - drag.offset.x * f64::from(size.width)).round() as i32,
+        (cursor.y - drag.offset.y * f64::from(size.height)).round() as i32,
+    );
+    (position, size)
+}
+
+fn resting_from_drag(
+    window_origin: PhysicalPosition<i32>,
+    drag: DragState,
+    scale: f64,
+) -> PhysicalPosition<i32> {
+    if !drag.expanded {
+        return window_origin;
+    }
+    let rest = (PET_SIZE * scale).round() as i32;
+    let size = pet_window_size(scale, true);
+    let x = if drag.dock_left {
+        window_origin.x
+    } else {
+        window_origin.x + size.width as i32 - rest
+    };
+    let y = window_origin.y + size.height as i32 - rest;
+    PhysicalPosition::new(x, y)
 }
 
 pub(crate) fn watch_geometry(app: AppHandle) {
@@ -532,7 +599,7 @@ pub(crate) async fn set_desktop_pet_enabled(
             queue.items.clear();
             queue.saving_action = None;
             queue.action_failed = false;
-            queue.drag_offset = None;
+            queue.drag = None;
             if let Some(window) = app.get_webview_window(LABEL) {
                 set_visible_without_activation(&window, false)?;
             }
@@ -540,7 +607,7 @@ pub(crate) async fn set_desktop_pet_enabled(
         }
         if let Some(window) = app.get_webview_window(LABEL) {
             if recover == Some(true) {
-                queue.drag_offset = None;
+                queue.drag = None;
                 queue.publish(&window)?;
                 return window.reload();
             }
@@ -790,7 +857,7 @@ pub(crate) async fn desktop_pet_ready(
     }
     update_queue(window.app_handle().clone(), move |_, queue| {
         queue.view = Some(on_change);
-        queue.drag_offset = None;
+        queue.drag = None;
         queue.hit_regions = None;
         queue.behavior.interrupt(false);
         queue.publish(&window)
@@ -844,48 +911,68 @@ pub(crate) async fn drag_desktop_pet(
     }
     update_queue(window.app_handle().clone(), move |app, queue| {
         if matches!(phase, DragPhase::Start) {
-            if !queue.enabled || queue.hidden || !queue.items.is_empty() {
-                return Err(std::io::Error::other("Desktop pet cannot start dragging").into());
-            }
-            let anchor = anchor.filter(|value| (0.0..=1.0).contains(&value.x) && (0.0..=1.0).contains(&value.y))
-                .ok_or_else(|| std::io::Error::other("Invalid desktop pet drag anchor"))?;
-            queue.behavior.interrupt(true);
-            queue.resting_position = None;
-            queue.dock = None;
-            queue.drag_offset = Some(PhysicalPosition::new(anchor.x, anchor.y));
+            queue.start_drag(anchor)?;
             return Ok(());
         }
-        let Some(offset) = queue.drag_offset else { return Ok(()); };
-        let moving = matches!(phase, DragPhase::Move);
-        if !moving {
-            queue.drag_offset = None;
+        let Some(mut drag) = queue.drag else { return Ok(()); };
+        if matches!(phase, DragPhase::Move) {
+            let moved = move_pet_to_cursor(&window, drag)?;
+            if moved {
+                drag.moved = true;
+                queue.drag = Some(drag);
+            }
+            return Ok(());
         }
+        queue.drag = None;
         let motion_result = if matches!(phase, DragPhase::Cancel) {
             Ok(())
         } else {
-            move_pet_to_cursor(&window, offset)
+            match move_pet_to_cursor(&window, drag) {
+                Ok(moved) => {
+                    if moved {
+                        drag.moved = true;
+                    }
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            }
         };
-        if !moving {
-            // Publish even if the final move failed so a queued reminder can still be shown.
-            let position = window.outer_position().map(PetPosition::from);
-            queue.publish(&window)?;
-            app.emit(POSITION_EVENT, Some(position?))?;
+        // Publish even if the final move failed so a queued reminder can still be shown.
+        let saved = if drag.moved {
+            let current = window.outer_position()?;
+            let scale = window
+                .monitor_from_point(f64::from(current.x), f64::from(current.y))?
+                .or(window.primary_monitor()?)
+                .map_or(window.scale_factor()?, |monitor| monitor.scale_factor());
+            let resting = resting_from_drag(current, drag, scale);
+            if queue.items.is_empty() || !queue.behavior.preferences.mini_enabled {
+                queue.dock = None;
+            }
+            queue.resting_position = Some(resting);
+            Some(resting)
+        } else {
+            None
+        };
+        if let Some(regions) = &mut queue.hit_regions {
+            regions.held = false;
+        }
+        queue.publish(&window)?;
+        if let Some(resting) = saved {
+            let position = queue.resting_position.unwrap_or(resting);
+            app.emit(POSITION_EVENT, Some(PetPosition::from(position)))?;
         }
         motion_result
     }).await
 }
 
-fn move_pet_to_cursor(window: &WebviewWindow, offset: PhysicalPosition<f64>) -> tauri::Result<()> {
+fn move_pet_to_cursor(window: &WebviewWindow, drag: DragState) -> tauri::Result<bool> {
     let cursor = window.cursor_position()?;
     if let Some(monitor) = window.monitor_from_point(cursor.x, cursor.y)? {
-        let size = pet_size(&monitor);
-        let position = PhysicalPosition::new(
-            (cursor.x - offset.x * f64::from(size.width)).round() as i32,
-            (cursor.y - offset.y * f64::from(size.height)).round() as i32,
-        );
+        let (position, size) = drag_bounds(cursor, drag, monitor.scale_factor());
         set_pet_bounds(window, clamp_to_work_area(position, size, &monitor), size)?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 #[derive(Deserialize)]
@@ -1084,7 +1171,12 @@ mod tests {
     #[test]
     fn defers_the_reminder_view_while_dragging_without_consuming_the_queue() {
         let mut queue = Queue {
-            drag_offset: Some(PhysicalPosition::new(0.5, 0.5)),
+            drag: Some(super::DragState {
+                offset: PhysicalPosition::new(0.5, 0.5),
+                expanded: false,
+                dock_left: false,
+                moved: false,
+            }),
             ..Queue::default()
         };
         for (kind, title) in [(ReminderKind::Break, "Move"), (ReminderKind::Hydration, "Water")] {
@@ -1092,7 +1184,7 @@ mod tests {
         }
         assert!(queue.snapshot().is_none());
 
-        queue.drag_offset = None;
+        queue.drag = None;
         let view = queue.snapshot().unwrap();
         assert_eq!(view.count, 2);
         assert_eq!(view.current.unwrap().reminder.title, "Move");
@@ -1160,5 +1252,62 @@ mod tests {
 
         queue.pet_variant = None;
         assert_eq!(queue.snapshot().expect("snapshot").pet_variant, None);
+    }
+
+    #[test]
+    fn starts_dragging_while_a_reminder_is_active_and_blocks_mini_or_hidden_states() {
+        let mut queue = Queue { enabled: true, ..Queue::default() };
+        queue.push(PetReminder { kind: ReminderKind::Hydration, title: "Water".into(), body: String::new() });
+
+        queue.start_drag(Some(super::DragAnchor { x: 0.75, y: 0.8 })).expect("expanded drag starts");
+        assert_eq!(queue.drag, Some(super::DragState {
+            offset: PhysicalPosition::new(0.75, 0.8),
+            expanded: true,
+            dock_left: false,
+            moved: false,
+        }));
+
+        queue.drag = None;
+        queue.dock = Some(DockSide::Left);
+        queue.start_drag(Some(super::DragAnchor { x: 0.2, y: 0.8 })).expect("left-docked expanded drag starts");
+        assert_eq!(queue.drag.map(|drag| drag.dock_left), Some(true));
+
+        queue.drag = None;
+        queue.mini = Some(DockSide::Left);
+        assert!(queue.start_drag(Some(super::DragAnchor { x: 0.2, y: 0.8 })).is_err());
+
+        queue.mini = None;
+        queue.hidden = true;
+        assert!(queue.start_drag(Some(super::DragAnchor { x: 0.2, y: 0.8 })).is_err());
+    }
+
+    #[test]
+    fn expanded_drag_preserves_bubble_bounds_and_recovers_avatar_resting_position() {
+        for scale in [1.0, 1.5] {
+            let rest = PhysicalPosition::new(500, 420);
+            let (expanded_origin, expanded_size) = pet_layout(rest, 0, 1920, None, true, scale);
+            let drag = super::DragState {
+                offset: PhysicalPosition::new(0.5, 0.5),
+                expanded: true,
+                dock_left: false,
+                moved: true,
+            };
+            let (moved_origin, moved_size) = super::drag_bounds(
+                PhysicalPosition::new(
+                    f64::from(expanded_origin.x + 80) + 0.5 * f64::from(expanded_size.width),
+                    f64::from(expanded_origin.y - 30) + 0.5 * f64::from(expanded_size.height),
+                ),
+                drag,
+                scale,
+            );
+            assert_eq!(moved_size, expanded_size);
+            assert_eq!(super::resting_from_drag(moved_origin, drag, scale), PhysicalPosition::new(rest.x + 80, rest.y - 30));
+
+            let docked_rest = PhysicalPosition::new(0, 420);
+            let (left_origin, _) = pet_layout(docked_rest, 0, 1920, Some(DockSide::Left), true, scale);
+            let left_drag = super::DragState { dock_left: true, ..drag };
+            let dropped = PhysicalPosition::new(left_origin.x + 140, left_origin.y + 25);
+            assert_eq!(super::resting_from_drag(dropped, left_drag, scale), PhysicalPosition::new(140, docked_rest.y + 25));
+        }
     }
 }
