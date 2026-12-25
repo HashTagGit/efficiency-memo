@@ -237,6 +237,11 @@ impl Queue {
         let visible = self.enabled && !self.hidden && self.view.is_some();
         if visible != window.is_visible()? || (visible && window.is_minimized()?) {
             set_visible_without_activation(window, visible)?;
+        } else if visible {
+            #[cfg(target_os = "windows")]
+            if !self.hit_regions.as_ref().is_some_and(|regions| regions.held) {
+                let _ = input::windows::ensure_topmost(window, false);
+            }
         }
         Ok(())
     }
@@ -329,6 +334,9 @@ fn set_visible_without_activation(window: &WebviewWindow, visible: bool) -> taur
         let command = if visible { SW_SHOWNOACTIVATE } else { SW_HIDE };
         // Tauri's show() can activate an existing Windows window, even if it was built unfocused.
         unsafe { ShowWindow(window.hwnd()?.0, command) };
+        if visible {
+            let _ = input::windows::ensure_topmost(window, false);
+        }
         Ok(())
     }
     #[cfg(not(target_os = "windows"))]
@@ -509,9 +517,13 @@ pub(crate) fn watch_geometry(app: AppHandle) {
                     let mut queue = state.0.lock().expect("desktop pet queue poisoned");
                     if queue.enabled && !queue.hidden && queue.view.is_some() {
                         if geometry_due && !queue.is_dragging() {
+                            let held = queue.hit_regions.as_ref().is_some_and(|regions| regions.held);
                             let changed = queue.reconcile_geometry(&window).unwrap_or(false);
                             if changed || window.is_visible().is_ok_and(|visible| !visible) || window.is_minimized().unwrap_or(false) {
                                 let _ = queue.publish(&window);
+                            } else if !held {
+                                #[cfg(target_os = "windows")]
+                                let _ = input::windows::ensure_topmost(&window, false);
                             }
                         }
                         let _ = queue.reconcile_pointer(&window);
@@ -609,6 +621,8 @@ pub(crate) async fn set_desktop_pet_enabled(
             if recover == Some(true) {
                 queue.drag = None;
                 queue.publish(&window)?;
+                #[cfg(target_os = "windows")]
+                let _ = input::windows::ensure_topmost(&window, true);
                 return window.reload();
             }
             return queue.publish(&window);
@@ -1025,7 +1039,12 @@ pub(crate) fn handle_menu_event(app: &AppHandle, id: &str) {
                 }
                 _ => unreachable!(),
             }
-            queue.publish(&window)
+            queue.publish(&window)?;
+            #[cfg(target_os = "windows")]
+            if matches!(id.as_str(), SHOW_PET | RESET_PET_POSITION) {
+                let _ = input::windows::ensure_topmost(&window, true);
+            }
+            Ok(())
         }).await;
         if let Err(error) = result {
             eprintln!("Desktop pet menu action failed: {error}");

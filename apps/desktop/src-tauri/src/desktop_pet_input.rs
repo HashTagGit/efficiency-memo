@@ -4,19 +4,197 @@ use serde::Deserialize;
 pub(super) mod windows {
     use std::{ffi::c_void, io};
 
+    const GWL_STYLE: i32 = -16;
     const GWL_EXSTYLE: i32 = -20;
+    const WS_CAPTION: i32 = 0x00C0_0000;
+    pub(super) const TOPMOST: i32 = 0x0000_0008;
     pub(super) const TRANSPARENT: i32 = 0x0000_0020;
     pub(super) const LAYERED: i32 = 0x0008_0000;
+    const GW_HWNDPREV: u32 = 3;
+    const DWMWA_CLOAKED: u32 = 14;
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct WinRect {
+        pub(super) left: i32,
+        pub(super) top: i32,
+        pub(super) right: i32,
+        pub(super) bottom: i32,
+    }
+
+    #[repr(C)]
+    struct MonitorInfo {
+        cb_size: u32,
+        rc_monitor: WinRect,
+        rc_work: WinRect,
+        dw_flags: u32,
+    }
 
     #[link(name = "user32")]
     extern "system" {
         fn GetWindowLongW(window: *mut c_void, index: i32) -> i32;
         fn SetWindowLongW(window: *mut c_void, index: i32, value: i32) -> i32;
+        fn GetWindow(window: *mut c_void, command: u32) -> *mut c_void;
+        fn IsWindowVisible(window: *mut c_void) -> i32;
+        fn IsIconic(window: *mut c_void) -> i32;
+        fn IsZoomed(window: *mut c_void) -> i32;
+        fn GetWindowRect(window: *mut c_void, rect: *mut WinRect) -> i32;
+        fn GetForegroundWindow() -> *mut c_void;
+        fn GetShellWindow() -> *mut c_void;
+        fn GetClassNameW(window: *mut c_void, class_name: *mut u16, max_count: i32) -> i32;
+        fn MonitorFromWindow(window: *mut c_void, flags: u32) -> *mut c_void;
+        fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
+        fn SetWindowPos(
+            window: *mut c_void,
+            insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> i32;
+    }
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmGetWindowAttribute(window: *mut c_void, attribute: u32, value: *mut c_void, size: u32) -> i32;
     }
 
     #[link(name = "kernel32")]
     extern "system" {
         fn SetLastError(code: u32);
+    }
+
+    fn window_rect(window: *mut c_void) -> Option<WinRect> {
+        let mut rect = WinRect { left: 0, top: 0, right: 0, bottom: 0 };
+        (unsafe { GetWindowRect(window, &mut rect) } != 0).then_some(rect)
+    }
+
+    fn is_cloaked(window: *mut c_void) -> bool {
+        let mut cloaked: i32 = 0;
+        unsafe {
+            DwmGetWindowAttribute(
+                window,
+                DWMWA_CLOAKED,
+                (&mut cloaked as *mut i32).cast(),
+                std::mem::size_of::<i32>() as u32,
+            ) == 0
+                && cloaked != 0
+        }
+    }
+
+    pub(super) fn has_non_topmost_window_above(hwnd: *mut c_void) -> bool {
+        let mut current = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
+        while !current.is_null() {
+            if unsafe { IsWindowVisible(current) != 0 && IsIconic(current) == 0 } && !is_cloaked(current) {
+                if let Some(rect) = window_rect(current) {
+                    if rect.right > rect.left && rect.bottom > rect.top {
+                        let ex_style = unsafe { GetWindowLongW(current, GWL_EXSTYLE) };
+                        if (ex_style & TOPMOST) == 0 {
+                            return true;
+                        }
+                    }
+                }
+            }
+            current = unsafe { GetWindow(current, GW_HWNDPREV) };
+        }
+        false
+    }
+
+    pub(super) fn is_borderless_fullscreen_rect(
+        style: i32,
+        zoomed: bool,
+        is_shell: bool,
+        window_rect: WinRect,
+        monitor_rect: WinRect,
+    ) -> bool {
+        !is_shell
+            && !zoomed
+            && (style & WS_CAPTION) == 0
+            && window_rect.left <= monitor_rect.left
+            && window_rect.top <= monitor_rect.top
+            && window_rect.right >= monitor_rect.right
+            && window_rect.bottom >= monitor_rect.bottom
+    }
+
+    fn is_shell_desktop_window(window: *mut c_void) -> bool {
+        if window == unsafe { GetShellWindow() } {
+            return true;
+        }
+        let mut buffer = [0u16; 32];
+        let len = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+        if len <= 0 {
+            return false;
+        }
+        let name = String::from_utf16_lossy(&buffer[..len as usize]);
+        matches!(name.as_str(), "Progman" | "WorkerW")
+    }
+
+    fn monitor_rect(window: *mut c_void) -> Option<WinRect> {
+        let monitor = unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) };
+        if monitor.is_null() {
+            return None;
+        }
+        let mut info = MonitorInfo {
+            cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+            rc_monitor: WinRect { left: 0, top: 0, right: 0, bottom: 0 },
+            rc_work: WinRect { left: 0, top: 0, right: 0, bottom: 0 },
+            dw_flags: 0,
+        };
+        (unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.rc_monitor)
+    }
+
+    fn foreground_covers_monitor_fullscreen(hwnd: *mut c_void) -> bool {
+        let fg = unsafe { GetForegroundWindow() };
+        if fg.is_null() || fg == hwnd || unsafe { IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 } {
+            return false;
+        }
+        let pet_monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        let fg_monitor = unsafe { MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) };
+        if pet_monitor.is_null() || pet_monitor != fg_monitor {
+            return false;
+        }
+        let (Some(fg_rect), Some(mon_rect)) = (window_rect(fg), monitor_rect(hwnd)) else {
+            return false;
+        };
+        let style = unsafe { GetWindowLongW(fg, GWL_STYLE) };
+        let zoomed = unsafe { IsZoomed(fg) != 0 };
+        is_borderless_fullscreen_rect(style, zoomed, is_shell_desktop_window(fg), fg_rect, mon_rect)
+    }
+
+    fn restore_topmost_hwnd(hwnd: *mut c_void) -> io::Result<()> {
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+        const FLAGS: u32 = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        let notopmost = -2isize as *mut c_void;
+        let topmost = -1isize as *mut c_void;
+        // Cycle NOTOPMOST -> TOPMOST so Windows re-promotes a window whose WS_EX_TOPMOST
+        // style bit stayed set after fullscreen or desktop Z-order demotion.
+        if unsafe { SetWindowPos(hwnd, notopmost, 0, 0, 0, 0, FLAGS) } == 0
+            || unsafe { SetWindowPos(hwnd, topmost, 0, 0, 0, 0, FLAGS) } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    pub(super) fn reconcile_topmost_hwnd(hwnd: *mut c_void, force: bool) -> io::Result<bool> {
+        if !force {
+            if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
+                return Ok(false);
+            }
+            if !has_non_topmost_window_above(hwnd) || foreground_covers_monitor_fullscreen(hwnd) {
+                return Ok(false);
+            }
+        }
+        restore_topmost_hwnd(hwnd)?;
+        Ok(true)
+    }
+
+    pub(in crate::desktop_pet) fn ensure_topmost(window: &tauri::WebviewWindow, force: bool) -> tauri::Result<bool> {
+        Ok(reconcile_topmost_hwnd(window.hwnd()?.0, force)?)
     }
 
     pub(super) fn cursor_style(style: i32, ignore: bool, reminder: bool) -> i32 {
@@ -127,6 +305,112 @@ mod tests {
         assert_eq!(outside ^ inside, TRANSPARENT);
         assert_eq!(cursor_style(inside, true, false), outside);
         assert_eq!(cursor_style(outside, false, true), topmost);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn restores_topmost_when_demoted_below_a_normal_window() {
+        use std::ffi::c_void;
+        use super::windows::{
+            has_non_topmost_window_above, is_borderless_fullscreen_rect, reconcile_topmost_hwnd,
+            WinRect, LAYERED, TOPMOST, TRANSPARENT,
+        };
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn CreateWindowExW(
+                ex_style: u32, class_name: *const u16, window_name: *const u16, style: u32,
+                x: i32, y: i32, width: i32, height: i32,
+                parent: *mut c_void, menu: *mut c_void, instance: *mut c_void, param: *mut c_void,
+            ) -> *mut c_void;
+            fn DestroyWindow(window: *mut c_void) -> i32;
+            fn ShowWindow(window: *mut c_void, command: i32) -> i32;
+            fn SetWindowPos(
+                window: *mut c_void, insert_after: *mut c_void,
+                x: i32, y: i32, cx: i32, cy: i32, flags: u32,
+            ) -> i32;
+            fn GetWindow(window: *mut c_void, command: u32) -> *mut c_void;
+        }
+
+        struct TestWindow(*mut c_void);
+        impl Drop for TestWindow {
+            fn drop(&mut self) {
+                if !self.0.is_null() {
+                    unsafe { DestroyWindow(self.0) };
+                }
+            }
+        }
+
+        fn wide(text: &str) -> Vec<u16> {
+            text.encode_utf16().chain(std::iter::once(0)).collect()
+        }
+
+        fn is_above(upper: *mut c_void, lower: *mut c_void) -> bool {
+            let mut current = unsafe { GetWindow(lower, 3) };
+            while !current.is_null() {
+                if current == upper {
+                    return true;
+                }
+                current = unsafe { GetWindow(current, 3) };
+            }
+            false
+        }
+
+        let class = wide("STATIC");
+        let pet_name = wide("EmemoPetTopmostTest");
+        let normal_name = wide("EmemoNormalWindowTest");
+        const WS_POPUP: u32 = 0x8000_0000;
+        const SW_SHOWNOACTIVATE: i32 = 4;
+        const SWP_NOSIZE: u32 = 0x0001;
+        const SWP_NOMOVE: u32 = 0x0002;
+        const SWP_NOACTIVATE: u32 = 0x0010;
+
+        let pet = TestWindow(unsafe {
+            CreateWindowExW(
+                (TOPMOST | LAYERED | TRANSPARENT) as u32,
+                class.as_ptr(), pet_name.as_ptr(), WS_POPUP,
+                -3000, -3000, 88, 88,
+                std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            )
+        });
+        let normal = TestWindow(unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(), normal_name.as_ptr(), WS_POPUP,
+                -3000, -3000, 200, 200,
+                std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(),
+            )
+        });
+        assert!(!pet.0.is_null() && !normal.0.is_null());
+
+        unsafe {
+            ShowWindow(pet.0, SW_SHOWNOACTIVATE);
+            ShowWindow(normal.0, SW_SHOWNOACTIVATE);
+        }
+        assert!(!is_above(normal.0, pet.0));
+        assert!(!reconcile_topmost_hwnd(pet.0, false).expect("steady topmost check"));
+
+        // Demote the pet below a normal non-topmost window, reproducing Windows topmost band loss.
+        assert_ne!(unsafe {
+            SetWindowPos(pet.0, normal.0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE)
+        }, 0);
+        assert!(is_above(normal.0, pet.0));
+        assert!(has_non_topmost_window_above(pet.0));
+
+        // Automatic reconciliation (unless a borderless fullscreen window currently owns the monitor)
+        // or explicit forced recovery must re-promote it back above normal windows.
+        assert!(reconcile_topmost_hwnd(pet.0, false).unwrap() || reconcile_topmost_hwnd(pet.0, true).unwrap());
+        assert!(!is_above(normal.0, pet.0));
+        assert!(!has_non_topmost_window_above(pet.0));
+        assert!(!reconcile_topmost_hwnd(pet.0, false).expect("no-op once restored"));
+
+        let monitor = WinRect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let full = WinRect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let maximized_overhang = WinRect { left: -7, top: -7, right: 1927, bottom: 1087 };
+        assert!(is_borderless_fullscreen_rect(WS_POPUP as i32, false, false, full, monitor));
+        assert!(!is_borderless_fullscreen_rect(WS_POPUP as i32, true, false, maximized_overhang, monitor));
+        assert!(!is_borderless_fullscreen_rect(0x00C0_0000, false, false, full, monitor));
+        assert!(!is_borderless_fullscreen_rect(WS_POPUP as i32, false, true, full, monitor));
     }
 
     #[test]
