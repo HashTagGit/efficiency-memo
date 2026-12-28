@@ -308,3 +308,19 @@ it("confirms a newly revealed reminder once an in-flight drag finishes", async (
     rectSpy.mockRestore();
   }
 });
+
+it("applies live appearance and locale snapshots pushed from the main window", async () => {
+  render(<DesktopPet />);
+  const [publish] = connect.mock.lastCall ?? [];
+
+  act(() => publish({
+    current: { id: 91, kind: "hydration", title: "饮水提醒", body: "喝口水休息一下。" },
+    count: 1,
+    appearance: { theme: "light", palette: "canopy", locale: "zh-CN" },
+  }));
+
+  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(document.documentElement.dataset.palette).toBe("canopy");
+  expect(document.documentElement.lang).toBe("zh-CN");
+  expect(await screen.findByRole("button", { name: "完成" }, { timeout: 2000 })).toBeTruthy();
+});

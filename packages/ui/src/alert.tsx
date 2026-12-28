@@ -8,6 +8,7 @@ export interface AlertProps extends React.HTMLAttributes<HTMLDivElement> {
   variant: AlertVariant;
   title?: string;
   dismissible?: boolean;
+  dismissLabel?: string;
   onDismiss?: () => void;
   children: React.ReactNode;
   className?: string;
@@ -130,6 +131,7 @@ export const Alert = forwardRef<HTMLDivElement, AlertProps>(function Alert(
     variant,
     title,
     dismissible = false,
+    dismissLabel = 'Dismiss',
     onDismiss,
     children,
     className = '',
@@ -162,8 +164,8 @@ export const Alert = forwardRef<HTMLDivElement, AlertProps>(function Alert(
         <button
           type="button"
           onClick={onDismiss}
-          className="flex-shrink-0 mt-0.5 opacity-60 hover:opacity-100 transition-opacity"
-          aria-label="Dismiss"
+          className="-mr-1 -mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md opacity-70 hover:bg-background/30 hover:opacity-100 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          aria-label={dismissLabel}
         >
           <DismissIcon />
         </button>

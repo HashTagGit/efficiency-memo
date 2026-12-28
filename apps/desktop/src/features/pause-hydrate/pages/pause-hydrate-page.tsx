@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, EmptyState, PageHeader } from "@memo/ui";
 import { useI18n } from "../../../lib/i18n";
 import { usePauseHydrate } from "../context";
@@ -14,6 +14,7 @@ import { parseHolidayCalendar } from "../calendar";
 import {
   REMINDER_KINDS,
   type HolidayCalendar,
+  type PauseHydrateState,
   type ReminderAction,
   type ReminderKind,
   type ReminderWindow,
@@ -40,16 +41,6 @@ interface ScheduleDraft {
 }
 
 const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
-
-const WEEKDAY_TONES = [
-  "weekday-tone-0",
-  "weekday-tone-1",
-  "weekday-tone-2",
-  "weekday-tone-3",
-  "weekday-tone-4",
-  "weekday-tone-5",
-  "weekday-tone-6",
-] as const;
 
 const timeInputClass =
   "mt-1.5 h-10 w-full min-w-0 rounded-md border border-control-border bg-background px-3 tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:opacity-50";
@@ -88,6 +79,35 @@ const emptySchedule: ScheduleDraft = {
   deferralGraceMinutes: DEFAULT_SCHEDULE_POLICY.deferralGraceMinutes,
 };
 
+function draftsFromState(source: PauseHydrateState): { draft: DraftPreferences; schedule: ScheduleDraft } {
+  return {
+    draft: {
+      break: {
+        enabled: source.reminders.break.enabled,
+        intervalMinutes: source.reminders.break.intervalMinutes,
+      },
+      hydration: {
+        enabled: source.reminders.hydration.enabled,
+        intervalMinutes: source.reminders.hydration.intervalMinutes,
+      },
+    },
+    schedule: {
+      activeWeekdays: [...source.schedulePolicy.activeWeekdays],
+      weekdaySchedules: source.schedulePolicy.weekdaySchedules.map((day) => ({
+        workWindows: day.workWindows.map((window) => ({ ...window })),
+        quietWindows: day.quietWindows.map((window) => ({ ...window })),
+      })),
+      calendarEnabled: source.schedulePolicy.calendarEnabled,
+      calendarYear: source.schedulePolicy.calendarYear,
+      calendarData: source.schedulePolicy.calendarData,
+      naturalBreakEnabled: source.schedulePolicy.naturalBreakEnabled,
+      naturalBreakMinutes: source.schedulePolicy.naturalBreakMinutes,
+      systemDeferralEnabled: source.schedulePolicy.systemDeferralEnabled,
+      deferralGraceMinutes: source.schedulePolicy.deferralGraceMinutes,
+    },
+  };
+}
+
 export default function PauseHydratePage() {
   const { locale, t } = useI18n();
   const {
@@ -104,7 +124,7 @@ export default function PauseHydratePage() {
   } = usePauseHydrate();
   const [draft, setDraft] = useState<DraftPreferences>(emptyDraft);
   const [schedule, setSchedule] = useState<ScheduleDraft>(emptySchedule);
-  const [selectedDay, setSelectedDay] = useState(0);
+  const [selectedDay, setSelectedDay] = useState(() => (new Date().getDay() + 6) % 7);
   const [syncExpanded, setSyncExpanded] = useState(false);
   const [syncTargets, setSyncTargets] = useState<number[]>([]);
   const [syncNotice, setSyncNotice] = useState(false);
@@ -124,33 +144,16 @@ export default function PauseHydratePage() {
     [locale],
   );
 
+  const resetDraftToState = useCallback((source: PauseHydrateState) => {
+    const next = draftsFromState(source);
+    setDraft(next.draft);
+    setSchedule(next.schedule);
+  }, []);
+
   useEffect(() => {
     if (!state || dirty) return;
-    setDraft({
-      break: {
-        enabled: state.reminders.break.enabled,
-        intervalMinutes: state.reminders.break.intervalMinutes,
-      },
-      hydration: {
-        enabled: state.reminders.hydration.enabled,
-        intervalMinutes: state.reminders.hydration.intervalMinutes,
-      },
-    });
-    setSchedule({
-      activeWeekdays: [...state.schedulePolicy.activeWeekdays],
-      weekdaySchedules: state.schedulePolicy.weekdaySchedules.map((day) => ({
-        workWindows: day.workWindows.map((window) => ({ ...window })),
-        quietWindows: day.quietWindows.map((window) => ({ ...window })),
-      })),
-      calendarEnabled: state.schedulePolicy.calendarEnabled,
-      calendarYear: state.schedulePolicy.calendarYear,
-      calendarData: state.schedulePolicy.calendarData,
-      naturalBreakEnabled: state.schedulePolicy.naturalBreakEnabled,
-      naturalBreakMinutes: state.schedulePolicy.naturalBreakMinutes,
-      systemDeferralEnabled: state.schedulePolicy.systemDeferralEnabled,
-      deferralGraceMinutes: state.schedulePolicy.deferralGraceMinutes,
-    });
-  }, [dirty, state]);
+    resetDraftToState(state);
+  }, [dirty, resetDraftToState, state]);
 
   const selectedSchedule = schedule.weekdaySchedules[selectedDay] ?? DEFAULT_WEEKDAY_SCHEDULES[selectedDay];
   const workInvalid = schedule.weekdaySchedules.some((day) => (
@@ -164,6 +167,7 @@ export default function PauseHydratePage() {
   const deferralGraceInvalid = !Number.isInteger(schedule.deferralGraceMinutes)
     || schedule.deferralGraceMinutes < 1
     || schedule.deferralGraceMinutes > 30;
+  const formInvalid = workInvalid || quietInvalid || scheduleUnavailable || naturalBreakInvalid || deferralGraceInvalid;
 
   function updateDraft(kind: ReminderKind, value: Partial<DraftPreferences[ReminderKind]>) {
     setDraft((current) => ({ ...current, [kind]: { ...current[kind], ...value } }));
@@ -176,6 +180,15 @@ export default function PauseHydratePage() {
     setSchedule((current) => ({ ...current, ...value }));
     setDirty(true);
     setSaved(false);
+    setOperationError(null);
+  }
+
+  function discardDraft() {
+    if (!state) return;
+    resetDraftToState(state);
+    setDirty(false);
+    setSaved(false);
+    setSyncNotice(false);
     setOperationError(null);
   }
 
@@ -272,7 +285,7 @@ export default function PauseHydratePage() {
   }
 
   async function handleSave() {
-    if (workInvalid || quietInvalid || scheduleUnavailable || naturalBreakInvalid || deferralGraceInvalid) return;
+    if (formInvalid) return;
     setSaving(true);
     setOperationError(null);
     try {
@@ -417,7 +430,7 @@ export default function PauseHydratePage() {
 
   if (!state) {
     return (
-      <div className="mx-auto max-w-5xl space-y-7" data-testid="pause-hydrate-page">
+      <div className="mx-auto max-w-6xl space-y-7" data-testid="pause-hydrate-page">
         {pageHeader}
         {loading ? (
           <p className="py-16 text-center text-sm text-muted" role="status" aria-live="polite">{t("pauseHydrate.loading")}</p>
@@ -433,7 +446,7 @@ export default function PauseHydratePage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7" data-testid="pause-hydrate-page">
+    <div className="mx-auto max-w-6xl space-y-7" data-testid="pause-hydrate-page">
       {pageHeader}
 
       {loadError && (
@@ -448,7 +461,78 @@ export default function PauseHydratePage() {
         </Alert>
       )}
 
-      <section aria-labelledby="schedule-heading" className="space-y-5">
+      {/* Primary Live Reminder Cards — promoted above schedule settings for immediate due actions */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {REMINDER_KINDS.map((kind) => {
+          const reminder = state.reminders[kind];
+          const pending = Boolean(reminder.pendingAt);
+          const accent = kind === "break" ? "border-t-recovery" : "border-t-hydration";
+          return (
+            <section key={kind} className={`rounded-lg border border-border border-t-2 ${accent} bg-surface p-5 shadow-sm`} aria-labelledby={`${kind}-heading`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 id={`${kind}-heading`} className="text-base font-semibold text-foreground">{t(`pauseHydrate.${kind}`)}</h2>
+                  <p className="mt-1 text-sm leading-relaxed text-muted">{t(`pauseHydrate.${kind}Description`)}</p>
+                </div>
+                <label className="flex shrink-0 cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={draft[kind].enabled}
+                    onChange={(event) => updateDraft(kind, { enabled: event.target.checked })}
+                    className="h-4 w-4 rounded border border-control-border accent-[var(--accent)] focus:ring-2 focus:ring-focus-ring"
+                  />
+                  {t("pauseHydrate.enabled")}
+                </label>
+              </div>
+
+              {pending && (
+                <Alert
+                  variant={kind === "break" ? "warning" : "info"}
+                  title={t(kind === "break" ? "pauseHydrate.pendingBreak" : "pauseHydrate.pendingHydration")}
+                  className="mt-4"
+                >
+                  <p>{t("pauseHydrate.pendingHint")}</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "completed")}>{t("pauseHydrate.complete")}</Button>
+                    <Button variant="secondary" size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "snoozed")}>{t("pauseHydrate.later")}</Button>
+                    <Button variant="ghost" size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "muted")}>{t("pauseHydrate.muteToday")}</Button>
+                  </div>
+                </Alert>
+              )}
+
+              <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
+                <label className="text-sm font-medium text-foreground">
+                  {t("pauseHydrate.interval")}
+                  <span className="mt-1.5 flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={15}
+                      max={240}
+                      step={15}
+                      disabled={!draft[kind].enabled}
+                      value={draft[kind].intervalMinutes}
+                      onChange={(event) => updateDraft(kind, { intervalMinutes: Number(event.target.value) })}
+                      className="h-10 min-w-0 w-full rounded-md border border-control-border bg-background px-3 tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:opacity-50"
+                    />
+                    <span className="text-xs text-muted">{t("coreHour.minutes")}</span>
+                  </span>
+                </label>
+                <div>
+                  <p className="text-xs text-muted">{t("pauseHydrate.completedToday")}</p>
+                  <p className="mt-2 text-xl font-semibold tabular-nums text-foreground">{state.completedToday[kind]}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted">{t("pauseHydrate.nextDue")}</p>
+                  <p className={`mt-2 text-sm font-semibold ${pending ? "text-warning" : "text-foreground"}`}>{nextStatus(kind)}</p>
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Schedule & Policy Configuration */}
+      <section aria-labelledby="schedule-heading" className="space-y-5 border-t border-border pt-6">
         <div>
           <h2 id="schedule-heading" className="text-base font-semibold text-foreground">{t("pauseHydrate.schedule")}</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted">{t("pauseHydrate.scheduleHint")}</p>
@@ -456,7 +540,7 @@ export default function PauseHydratePage() {
 
         <fieldset>
           <legend className="text-sm font-medium text-foreground">{t("pauseHydrate.activeDays")}</legend>
-          <div className="mt-2 flex flex-wrap rounded-md border border-control-border p-0.5">
+          <div className="mt-2 flex flex-wrap gap-1.5">
             {WEEKDAYS.map((day) => {
               const active = schedule.activeWeekdays.includes(day);
               return (
@@ -466,28 +550,33 @@ export default function PauseHydratePage() {
                   size="sm"
                   aria-pressed={active}
                   aria-label={t(`pauseHydrate.weekday${day}`)}
-                  className={`weekday-day-button ${WEEKDAY_TONES[day]} min-w-12 flex-1 sm:flex-none`}
+                  className="weekday-day-button min-w-14 flex-1 gap-1.5 sm:flex-none"
                   data-active={active}
-                  onClick={() => { setSelectedDay(day); toggleWeekday(day); }}
+                  onClick={() => toggleWeekday(day)}
                 >
+                  {active && (
+                    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M20 6 9 17l-5-5" />
+                    </svg>
+                  )}
                   {t(`pauseHydrate.weekdayShort${day}`)}
                 </Button>
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3">
             <label className="flex items-center gap-2 text-sm font-medium text-foreground">
               {t("pauseHydrate.editDay")}
               <select
                 value={selectedDay}
                 onChange={(event) => setSelectedDay(Number(event.target.value))}
-                className="h-9 rounded-md border border-control-border bg-background px-2 text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                className="h-9 rounded-md border border-control-border bg-background px-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring"
               >
                 {WEEKDAYS.map((day) => <option key={day} value={day}>{t(`pauseHydrate.weekday${day}`)}</option>)}
               </select>
             </label>
             <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
-              <label className="inline-flex items-center gap-2 font-medium text-foreground">
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-foreground">
                 <input
                   type="checkbox"
                   checked={schedule.calendarEnabled}
@@ -496,7 +585,7 @@ export default function PauseHydratePage() {
                 />
                 {t("pauseHydrate.calendarEnabled")}
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-control-border px-3 py-1.5 font-medium text-foreground hover:bg-surface-strong">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-control-border bg-background px-3 py-1.5 font-medium text-foreground hover:bg-surface-strong">
                 <input
                   type="file"
                   accept=".ics,.json,text/calendar,application/json"
@@ -513,7 +602,7 @@ export default function PauseHydratePage() {
                 value={schedule.calendarYear}
                 aria-label={t("pauseHydrate.calendarYear")}
                 onChange={(event) => { void handleCalendarYearChange(Number(event.target.value)); }}
-                className="h-9 w-24 rounded-md border border-control-border bg-background px-2 text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring"
+                className="h-9 w-24 rounded-md border border-control-border bg-background px-2 tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring"
               />
             </div>
           </div>
@@ -528,7 +617,7 @@ export default function PauseHydratePage() {
               <p className="text-xs leading-relaxed text-muted">{t("pauseHydrate.syncHint", { day: t(`pauseHydrate.weekday${selectedDay}`) })}</p>
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
                 {WEEKDAYS.filter((day) => day !== selectedDay).map((day) => (
-                  <label key={day} className="inline-flex items-center gap-2 text-sm font-medium text-foreground">
+                  <label key={day} className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
                     <input
                       type="checkbox"
                       checked={syncTargets.includes(day)}
@@ -698,78 +787,28 @@ export default function PauseHydratePage() {
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {REMINDER_KINDS.map((kind) => {
-          const reminder = state.reminders[kind];
-          const pending = Boolean(reminder.pendingAt);
-          const accent = kind === "break" ? "border-t-recovery" : "border-t-hydration";
-          return (
-            <section key={kind} className={`rounded-lg border border-border border-t-2 ${accent} bg-surface p-5`} aria-labelledby={`${kind}-heading`}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 id={`${kind}-heading`} className="text-base font-semibold text-foreground">{t(`pauseHydrate.${kind}`)}</h2>
-                  <p className="mt-1 text-sm leading-relaxed text-muted">{t(`pauseHydrate.${kind}Description`)}</p>
-                </div>
-                <label className="flex shrink-0 items-center gap-2 text-sm font-medium text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={draft[kind].enabled}
-                    onChange={(event) => updateDraft(kind, { enabled: event.target.checked })}
-                    className="h-4 w-4 rounded border border-control-border accent-[var(--accent)] focus:ring-2 focus:ring-focus-ring"
-                  />
-                  {t("pauseHydrate.enabled")}
-                </label>
-              </div>
-
-              <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
-                <label className="text-sm font-medium text-foreground">
-                  {t("pauseHydrate.interval")}
-                  <span className="mt-1.5 flex items-center gap-2">
-                    <input
-                      type="number"
-                      min={15}
-                      max={240}
-                      step={15}
-                      disabled={!draft[kind].enabled}
-                      value={draft[kind].intervalMinutes}
-                      onChange={(event) => updateDraft(kind, { intervalMinutes: Number(event.target.value) })}
-                      className="h-10 min-w-0 w-full rounded-md border border-control-border bg-background px-3 text-foreground focus:outline-none focus:ring-2 focus:ring-focus-ring disabled:opacity-50"
-                    />
-                    <span className="text-xs text-muted">{t("coreHour.minutes")}</span>
-                  </span>
-                </label>
-                <div>
-                  <p className="text-xs text-muted">{t("pauseHydrate.completedToday")}</p>
-                  <p className="mt-2 text-xl font-semibold tabular-nums text-foreground">{state.completedToday[kind]}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted">{t("pauseHydrate.nextDue")}</p>
-                  <p className={`mt-2 text-sm font-semibold ${pending ? "text-warning" : "text-foreground"}`}>{nextStatus(kind)}</p>
-                </div>
-              </div>
-
-              {pending && (
-                <Alert
-                  variant={kind === "break" ? "warning" : "info"}
-                  title={t(kind === "break" ? "pauseHydrate.pendingBreak" : "pauseHydrate.pendingHydration")}
-                  className="mt-5"
-                >
-                  <p>{t("pauseHydrate.pendingHint")}</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "completed")}>{t("pauseHydrate.complete")}</Button>
-                    <Button variant="secondary" size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "snoozed")}>{t("pauseHydrate.later")}</Button>
-                    <Button variant="ghost" size="sm" disabled={actingKind !== null} onClick={() => void handleAction(kind, "muted")}>{t("pauseHydrate.muteToday")}</Button>
-                  </div>
-                </Alert>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3 border-b border-border pb-7">
-        <Button isLoading={saving} disabled={loading || workInvalid || quietInvalid || scheduleUnavailable || naturalBreakInvalid || deferralGraceInvalid} onClick={() => void handleSave()}>{t("pauseHydrate.saveSettings")}</Button>
-        <span className="text-sm text-success" aria-live="polite">{saved ? t("pauseHydrate.saved") : ""}</span>
+      {/* Sticky Save Bar when dirty, inline Save Bar otherwise */}
+      <div
+        className={dirty
+          ? "sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/50 bg-surface-strong px-4 py-3 shadow-md"
+          : "flex flex-wrap items-center gap-3 border-b border-border pb-7"}
+      >
+        {dirty && (
+          <p className="text-sm font-medium text-foreground" role="status" aria-live="polite">
+            {t("pauseHydrate.unsavedChanges")}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {dirty && (
+            <Button variant="ghost" size="sm" disabled={saving} onClick={discardDraft}>
+              {t("pauseHydrate.discardChanges")}
+            </Button>
+          )}
+          <Button isLoading={saving} disabled={loading || formInvalid} onClick={() => void handleSave()}>
+            {t("pauseHydrate.saveSettings")}
+          </Button>
+          {!dirty && <span className="text-sm text-success" aria-live="polite">{saved ? t("pauseHydrate.saved") : ""}</span>}
+        </div>
       </div>
 
       <section aria-labelledby="today-activity-heading">
@@ -780,7 +819,7 @@ export default function PauseHydratePage() {
         {state.todayEvents.length === 0 ? (
           <p className="py-8 text-sm text-muted">{t("pauseHydrate.noActivity")}</p>
         ) : (
-          <ul className="scrollbar-hidden mt-3 max-h-96 divide-y divide-border overflow-y-auto border-t border-border pr-1">
+          <ul className="scrollbar-thin mt-3 max-h-96 divide-y divide-border overflow-y-auto border-t border-border pr-2">
             {state.todayEvents.map((event) => (
               <li key={event.id} className="grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-3 py-3 text-sm">
                 <time className="tabular-nums text-muted" dateTime={event.occurredAt}>{time.format(new Date(event.occurredAt))}</time>

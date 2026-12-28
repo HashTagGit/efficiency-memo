@@ -4,6 +4,9 @@ import { defineConfig } from 'vitest/config'
 process.env.TZ = 'Asia/Shanghai'
 
 export default defineConfig({
+  resolve: {
+    dedupe: ['react', 'react-dom'],
+  },
   test: {
     environment: 'node',
     exclude: ['**/node_modules/**'],

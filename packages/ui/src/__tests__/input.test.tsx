@@ -105,4 +105,19 @@ describe('Input', () => {
     const input = screen.getByTestId('input');
     expect(input.className).toMatch(/my-custom-class/);
   });
+
+  it('associates label and error message with input for accessibility', () => {
+    render(<Input label="Daily goal" error="Must be at least 15 minutes" />);
+    const input = screen.getByLabelText('Daily goal');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const errorEl = screen.getByText('Must be at least 15 minutes');
+    expect(input.getAttribute('aria-describedby')).toContain(errorEl.id);
+  });
+
+  it('preserves caller-provided id and aria-describedby', () => {
+    render(<Input id="custom-id" label="Custom" aria-describedby="hint-id" error="Bad value" />);
+    const input = screen.getByLabelText('Custom');
+    expect(input).toHaveAttribute('id', 'custom-id');
+    expect(input).toHaveAttribute('aria-describedby', 'hint-id custom-id-error');
+  });
 });

@@ -14,6 +14,16 @@ const companionShortcuts = [
   { keys: ["Ctrl", "Shift", "Space"], descriptionKey: "appSettings.companionShortcutStartStop" },
 ];
 
+const segmentedGroupClass = "inline-flex flex-wrap rounded-lg border border-control-border bg-surface p-1";
+
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
 export function AppSettingsPage() {
   const { mode, theme, palette, setMode, setPalette } = useAppearance();
   const { locale, setLocale, t } = useI18n();
@@ -57,7 +67,7 @@ export function AppSettingsPage() {
 
         <div className="mt-5">
           <p className="text-sm font-medium text-foreground">{t("appSettings.mode")}</p>
-          <div className="mt-2 inline-flex rounded-md border border-control-border bg-surface p-1" role="radiogroup" aria-label={t("appSettings.mode")}>
+          <div className={`mt-2 ${segmentedGroupClass}`} role="radiogroup" aria-label={t("appSettings.mode")}>
             {themeModes.map((value) => (
               <label key={value} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-focus-ring ${mode === value ? "bg-accent text-on-accent" : "text-foreground hover:bg-surface-strong"}`}>
                 <input className="sr-only" type="radio" name="appearance-mode" value={value} checked={mode === value} onChange={() => setMode(value)} />
@@ -69,24 +79,34 @@ export function AppSettingsPage() {
 
         <div className="mt-6">
           <p className="text-sm font-medium text-foreground">{t("appSettings.palette")}</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5" role="radiogroup" aria-label={t("appSettings.palette")}>
-            {PALETTES.map((value) => (
-              <label
-                key={value}
-                data-theme={theme}
-                data-palette={value}
-                className={`min-h-24 cursor-pointer rounded-md border p-4 text-left transition-[border-color,background-color,box-shadow] focus-within:ring-2 focus-within:ring-focus-ring ${palette === value ? "border-accent bg-active shadow-sm" : "border-control-border bg-surface hover:bg-surface-strong"}`}
-              >
-                <input className="sr-only" type="radio" name="appearance-palette" value={value} checked={palette === value} onChange={() => setPalette(value)} />
-                <span className="flex gap-1.5" aria-hidden="true">
-                  <span className="h-4 flex-1 rounded-sm bg-accent" />
-                  <span className="h-4 flex-1 rounded-sm bg-info" />
-                  <span className="h-4 flex-1 rounded-sm bg-success" />
-                </span>
-                <span className="mt-3 block text-sm font-semibold text-foreground">{t(`appSettings.palette${value[0].toUpperCase()}${value.slice(1)}`)}</span>
-                <span className="mt-1 block text-xs leading-relaxed text-muted">{t(`appSettings.palette${value[0].toUpperCase()}${value.slice(1)}Hint`)}</span>
-              </label>
-            ))}
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5" role="radiogroup" aria-label={t("appSettings.palette")}>
+            {PALETTES.map((value) => {
+              const selected = palette === value;
+              return (
+                <label
+                  key={value}
+                  data-theme={theme}
+                  data-palette={value}
+                  className={`relative min-h-24 cursor-pointer rounded-lg border p-4 text-left transition-[border-color,background-color,box-shadow] focus-within:ring-2 focus-within:ring-focus-ring ${selected ? "border-accent bg-active shadow-sm" : "border-control-border bg-surface hover:bg-surface-strong"}`}
+                >
+                  <input className="sr-only" type="radio" name="appearance-palette" value={value} checked={selected} onChange={() => setPalette(value)} />
+                  <span className="flex gap-1.5" aria-hidden="true">
+                    <span className="h-3.5 flex-1 rounded-sm bg-accent" />
+                    <span className="h-3.5 flex-1 rounded-sm bg-info" />
+                    <span className="h-3.5 flex-1 rounded-sm bg-success" />
+                  </span>
+                  <span className="mt-3 flex items-center justify-between gap-2 text-sm font-semibold text-foreground">
+                    <span>{t(`appSettings.palette${value[0].toUpperCase()}${value.slice(1)}`)}</span>
+                    {selected && (
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent" aria-hidden="true">
+                        <CheckIcon />
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted">{t(`appSettings.palette${value[0].toUpperCase()}${value.slice(1)}Hint`)}</span>
+                </label>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -94,9 +114,9 @@ export function AppSettingsPage() {
       <section className="border-t border-border py-6" aria-labelledby="language-heading">
         <h2 id="language-heading" className="text-base font-semibold text-foreground">{t("appSettings.language")}</h2>
         <p className="mt-1 text-sm text-muted">{t("appSettings.languageHint")}</p>
-        <div className="mt-4 flex gap-2" role="radiogroup" aria-label={t("appSettings.language")}>
+        <div className={`mt-4 ${segmentedGroupClass}`} role="radiogroup" aria-label={t("appSettings.language")}>
           {locales.map((value) => (
-            <label key={value} className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-focus-ring ${locale === value ? "border-accent bg-accent text-on-accent" : "border-control-border bg-surface text-foreground hover:bg-surface-strong"}`}>
+            <label key={value} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-focus-ring ${locale === value ? "bg-accent text-on-accent" : "text-foreground hover:bg-surface-strong"}`}>
               <input className="sr-only" type="radio" name="appearance-language" value={value} checked={locale === value} onChange={() => setLocale(value)} />
               {value === "en-US" ? "English" : "简体中文"}
             </label>
@@ -107,9 +127,9 @@ export function AppSettingsPage() {
       {supportsCloseBehavior && (
         <fieldset className="border-t border-border py-6" aria-labelledby="window-close-heading" disabled={closeBehavior === null || savingCloseBehavior}>
           <h2 id="window-close-heading" className="text-base font-semibold text-foreground">{t("appSettings.closeBehavior")}</h2>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className={`mt-3 ${segmentedGroupClass}`}>
             {closeBehaviors.map((value) => (
-              <label key={value} className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-focus-ring ${closeBehavior === value ? "border-accent bg-accent text-on-accent" : "border-control-border bg-surface text-foreground hover:bg-surface-strong"}`}>
+              <label key={value} className={`cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium focus-within:ring-2 focus-within:ring-focus-ring ${closeBehavior === value ? "bg-accent text-on-accent" : "text-foreground hover:bg-surface-strong"}`}>
                 <input className="sr-only" type="radio" name="close-behavior" checked={closeBehavior === value} onChange={() => void changeCloseBehavior(value)} />
                 {t(`appSettings.closeBehavior.${value}`)}
               </label>

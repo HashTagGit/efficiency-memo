@@ -78,14 +78,23 @@ export function InteractivePlanBlock({
   const startMinute = minuteOf(visual.startedAt);
   const endMinute = minuteOf(visual.endedAt);
   const height = Math.max(24, (endMinute - startMinute) / 60 * hourHeight - 2);
+  const isShortBlock = height < 36;
   const title = plan.title.trim() || t("coreHour.untitledPlan");
   const editable = plan.status === "planned";
   const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
+  const timeRangeLabel = `${time.format(visual.startedAt)} – ${time.format(visual.endedAt)}`;
+  const tooltipText = [
+    title,
+    timeRangeLabel,
+    plan.tag_name ?? null,
+    plan.status !== "planned" ? t(plan.status === "skipped" ? "coreHour.skippedPlan" : "coreHour.actual") : null,
+  ].filter(Boolean).join(" · ");
+
   const statusClass = plan.status === "planned"
     ? "border-dashed border-planned bg-planned/10 text-foreground"
     : plan.status === "completed"
-      ? "border-planned/60 bg-planned/5 text-foreground opacity-60"
-      : "border-dotted border-border bg-surface text-muted opacity-70";
+      ? "border-planned/60 bg-planned/5 text-foreground opacity-65"
+      : "border-dotted border-border bg-surface text-muted opacity-75";
 
   async function commit(range: PlanRange) {
     if (!editable || savingRef.current || rangesEqual(original, range)) {
@@ -160,6 +169,15 @@ export function InteractivePlanBlock({
     setPreview(null);
   }
 
+  function handleEditClick(event: React.MouseEvent<HTMLButtonElement>) {
+    event.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    onEdit(plan);
+  }
+
   function moveByKeyboard(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (!editable || savingRef.current) return;
     const currentDate = dateOf(original.startedAt);
@@ -195,10 +213,12 @@ export function InteractivePlanBlock({
     ));
   }
 
+  const resizeHandleHeightClass = isShortBlock ? "h-1.5" : "h-2.5";
+
   return (
     <div
       ref={blockRef}
-      className={"absolute z-10 overflow-visible rounded-md border transition-[filter,opacity,transform] " + statusClass}
+      className={"group absolute z-10 overflow-visible rounded-md border transition-[filter,opacity,transform] " + statusClass}
       style={{
         ...style,
         top: startMinute / 60 * hourHeight,
@@ -211,9 +231,10 @@ export function InteractivePlanBlock({
       <button
         type="button"
         disabled={saving}
+        title={tooltipText}
         className={
           "absolute inset-0 w-full overflow-hidden rounded-md px-2 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring "
-          + (editable ? "touch-none select-none cursor-grab active:cursor-grabbing hover:brightness-105" : "cursor-default")
+          + (editable ? "touch-none select-none cursor-grab active:cursor-grabbing hover:brightness-105" : "cursor-pointer hover:brightness-105")
         }
         onPointerDown={(event) => beginGesture("move", event)}
         onPointerMove={updateGesture}
@@ -221,14 +242,7 @@ export function InteractivePlanBlock({
         onPointerCancel={cancelGesture}
         onLostPointerCapture={cancelGesture}
         onKeyDown={moveByKeyboard}
-        onClick={(event) => {
-          event.stopPropagation();
-          if (suppressClickRef.current) {
-            suppressClickRef.current = false;
-            return;
-          }
-          onEdit(plan);
-        }}
+        onClick={handleEditClick}
         aria-label={t(editable ? "coreHour.movePlanNamed" : "coreHour.editPlanNamed", { title })}
       >
         <span className={"block truncate font-medium " + (compact ? "text-xs" : "text-sm")}>{title}</span>
@@ -246,7 +260,7 @@ export function InteractivePlanBlock({
         <>
           <button
             type="button"
-            className="absolute -top-0.5 inset-x-1 z-20 flex h-2.5 touch-none select-none cursor-ns-resize items-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className={`absolute -top-0.5 inset-x-1 z-20 flex ${resizeHandleHeightClass} touch-none select-none cursor-ns-resize items-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
             aria-label={t("coreHour.resizePlanStartNamed", { title })}
             title={t("coreHour.resizePlanStartNamed", { title })}
             onPointerDown={(event) => beginGesture("resize-start", event)}
@@ -254,13 +268,14 @@ export function InteractivePlanBlock({
             onPointerUp={endGesture}
             onPointerCancel={cancelGesture}
             onLostPointerCapture={cancelGesture}
+            onClick={handleEditClick}
             onKeyDown={(event) => resizeByKeyboard("resize-start", event)}
           >
-            <span className="mx-auto block h-px w-6 bg-current opacity-40" />
+            <span className="mx-auto block h-px w-6 bg-current opacity-30 transition-opacity group-hover:opacity-60" />
           </button>
           <button
             type="button"
-            className="absolute -bottom-0.5 inset-x-1 z-20 flex h-2.5 touch-none select-none cursor-ns-resize items-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            className={`absolute -bottom-0.5 inset-x-1 z-20 flex ${resizeHandleHeightClass} touch-none select-none cursor-ns-resize items-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
             aria-label={t("coreHour.resizePlanEndNamed", { title })}
             title={t("coreHour.resizePlanEndNamed", { title })}
             onPointerDown={(event) => beginGesture("resize-end", event)}
@@ -268,9 +283,10 @@ export function InteractivePlanBlock({
             onPointerUp={endGesture}
             onPointerCancel={cancelGesture}
             onLostPointerCapture={cancelGesture}
+            onClick={handleEditClick}
             onKeyDown={(event) => resizeByKeyboard("resize-end", event)}
           >
-            <span className="mx-auto block h-px w-6 bg-current opacity-40" />
+            <span className="mx-auto block h-px w-6 bg-current opacity-30 transition-opacity group-hover:opacity-60" />
           </button>
         </>
       )}

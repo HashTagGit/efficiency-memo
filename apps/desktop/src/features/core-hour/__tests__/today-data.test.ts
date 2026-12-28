@@ -55,7 +55,22 @@ describe("CoreHour Today data", () => {
 
     expect(recent[0]).toMatchObject({ activity: "Write release notes", is_favorite: true });
     expect(latest).toMatchObject({ activity: "Latest task", is_favorite: false });
-    expect(today[0]).toMatchObject({ id: "session-1", elapsed_seconds: 3600, is_favorite: false });
+    expect(today[0]).toMatchObject({ id: "session-1", elapsed_seconds: 3600, is_favorite: false, can_delete: true });
+  });
+
+  it("maps deletion eligibility from the plan and suggestion links", async () => {
+    vi.mocked(dbSelect).mockResolvedValueOnce([0, 1].map((can_delete) => ({
+      started_at: "2026-08-27T09:00:00.000Z",
+      ended_at: "2026-08-27T10:00:00.000Z",
+      elapsed_seconds: 3600,
+      is_favorite: 0,
+      can_delete,
+    })));
+    const sessions = await loadTodaySessions("local-user", new Date(2026, 7, 27, 12));
+    expect(sessions.map((row) => row.can_delete)).toEqual([false, true]);
+    const sql = vi.mocked(dbSelect).mock.calls[0]?.[0];
+    expect(sql).toContain("NOT EXISTS (SELECT 1 FROM ch_plans p WHERE p.session_id = s.id)");
+    expect(sql).toContain("NOT EXISTS (SELECT 1 FROM aa_activity_suggestions a WHERE a.session_id = s.id)");
   });
 
   it("updates favorite state for the matching activity and tag", async () => {

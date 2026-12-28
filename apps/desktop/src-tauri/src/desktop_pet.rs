@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::channel, ipc::Channel, menu::MenuBuilder, AppHandle, Emitter, LogicalSize,
@@ -78,10 +78,33 @@ enum DockSide {
     Right,
 }
 
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct PetAppearance {
+    pub theme: String,
+    pub palette: String,
+    pub locale: String,
+}
+
+impl PetAppearance {
+    fn validate(&self, caller: &str) -> Result<(), String> {
+        if caller != "main" {
+            return Err("Expected the main window".into());
+        }
+        if !matches!(self.theme.as_str(), "light" | "dark")
+            || !matches!(self.palette.as_str(), "ember" | "grove" | "tide" | "clarity" | "canopy")
+            || !matches!(self.locale.as_str(), "en-US" | "zh-CN")
+        {
+            return Err("Invalid desktop pet appearance".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PetView {
     current: Option<QueuedReminder>,
+    appearance: Option<PetAppearance>,
     count: usize,
     pet_id: Option<String>,
     pet_variant: Option<String>,
@@ -110,6 +133,7 @@ struct Queue {
     next_id: u32,
     displayed: VecDeque<String>,
     view: Option<Channel<PetView>>,
+    appearance: Option<PetAppearance>,
     resting_position: Option<PhysicalPosition<i32>>,
     pet_id: Option<String>,
     pet_variant: Option<String>,
@@ -212,6 +236,7 @@ impl Queue {
         }
         Some(PetView {
             current: self.items.front().cloned(),
+            appearance: self.appearance.clone(),
             count: self.items.len(),
             pet_id: self.pet_id.clone(),
             pet_variant: self.pet_variant.clone(),
@@ -662,6 +687,22 @@ pub(crate) async fn set_desktop_pet_enabled(
 }
 
 #[tauri::command]
+pub(crate) async fn set_desktop_pet_appearance(
+    window: WebviewWindow,
+    appearance: PetAppearance,
+) -> Result<(), String> {
+    appearance.validate(window.label())?;
+    update_queue(window.app_handle().clone(), move |_, queue| {
+        queue.appearance = Some(appearance);
+        if let (Some(view), Some(snapshot)) = (&queue.view, queue.snapshot()) {
+            view.send(snapshot)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
 pub(crate) async fn set_desktop_pet_behavior(
     window: WebviewWindow,
     preferences: motion::Preferences,
@@ -778,6 +819,82 @@ pub(crate) async fn select_desktop_pet(
         Ok(())
     })
     .await
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DeleteImportedPetPayload {
+    pet_id: String,
+    variant_id: Option<String>,
+    selection_changed: bool,
+}
+
+fn delete_imported_pet(connection: &mut Connection, pet_id: &str) -> Result<DeleteImportedPetPayload, String> {
+    if pet_id.trim().is_empty() || pet_id.contains(':') {
+        return Err("Invalid desktop pet package".into());
+    }
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    let deleted = transaction
+        .execute(
+            "DELETE FROM desktop_pet_packs WHERE id = ?1 OR substr(id, 1, length(?1) + 1) = (?1 || ':')",
+            [pet_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if deleted == 0 {
+        return Err("not-found".into());
+    }
+    let (selected_id, variant_id): (String, Option<String>) = transaction
+        .query_row(
+            "SELECT selected_pet_id, selected_pet_variant FROM desktop_reminder_preferences WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|| ("amber-cat".into(), None));
+    let selection_changed = selected_id == pet_id;
+    let mut payload = DeleteImportedPetPayload {
+        pet_id: selected_id,
+        variant_id,
+        selection_changed,
+    };
+    if selection_changed {
+        transaction
+            .execute(
+                "UPDATE desktop_reminder_preferences SET selected_pet_id = 'amber-cat', selected_pet_variant = NULL WHERE id = 1",
+                [],
+            )
+            .map_err(|error| error.to_string())?;
+        payload.pet_id = "amber-cat".into();
+        payload.variant_id = None;
+    }
+    transaction.commit().map_err(|error| error.to_string())?;
+    Ok(payload)
+}
+
+#[tauri::command]
+pub(crate) async fn delete_imported_desktop_pet(
+    window: WebviewWindow,
+    pet_id: String,
+) -> Result<DeleteImportedPetPayload, String> {
+    if window.label() != "main" {
+        return Err("Expected the main window".into());
+    }
+    let path = window
+        .app_handle()
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?
+        .join(crate::data_control::DB_FILENAME);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|error| error.to_string())?;
+        delete_imported_pet(&mut db, &pet_id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[derive(Serialize)]
@@ -1113,8 +1230,66 @@ pub(crate) async fn finish_desktop_pet_reminder_action(window: WebviewWindow, id
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_side, pet_layout, reminder_bounds, DockSide, PetReminder, Queue, ReminderKind};
+    use super::{delete_imported_pet, dock_side, pet_layout, reminder_bounds, DockSide, PetAppearance, PetReminder, Queue, ReminderKind};
+    use rusqlite::Connection;
     use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn package_deletion_matches_literal_ids_and_resets_only_the_selected_pet() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE desktop_pet_packs (id TEXT PRIMARY KEY);
+             CREATE TABLE desktop_reminder_preferences (id INTEGER PRIMARY KEY, selected_pet_id TEXT, selected_pet_variant TEXT);
+             INSERT INTO desktop_pet_packs VALUES ('a_b:one'), ('a_b:two'), ('axb:one'), ('solo');
+             INSERT INTO desktop_reminder_preferences VALUES (1, 'a_b', 'two');",
+        ).unwrap();
+        for invalid in ["", "a_b:two"] {
+            assert!(delete_imported_pet(&mut db, invalid).is_err());
+        }
+        let unchanged = delete_imported_pet(&mut db, "solo").unwrap();
+        assert!(!unchanged.selection_changed);
+        assert_eq!(unchanged.pet_id, "a_b");
+        assert_eq!(unchanged.variant_id.as_deref(), Some("two"));
+        let fallback = delete_imported_pet(&mut db, "a_b").unwrap();
+        assert!(fallback.selection_changed);
+        assert_eq!(fallback.pet_id, "amber-cat");
+        assert_eq!(fallback.variant_id, None);
+        let stored: (String, Option<String>) = db.query_row(
+            "SELECT selected_pet_id, selected_pet_variant FROM desktop_reminder_preferences WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(stored, ("amber-cat".into(), None));
+        let remaining: String = db.query_row(
+            "SELECT GROUP_CONCAT(id) FROM desktop_pet_packs", [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(remaining, "axb:one");
+        assert_eq!(delete_imported_pet(&mut db, "a_b").unwrap_err(), "not-found");
+    }
+
+    #[test]
+    fn validated_main_window_appearance_persists_across_pet_snapshots() {
+        let appearance = PetAppearance {
+            theme: "dark".into(),
+            palette: "canopy".into(),
+            locale: "zh-CN".into(),
+        };
+        assert!(appearance.validate("main").is_ok());
+        assert!(appearance.validate("desktop-pet").is_err());
+        for invalid in [
+            PetAppearance { theme: "system".into(), ..appearance.clone() },
+            PetAppearance { palette: "blue".into(), ..appearance.clone() },
+            PetAppearance { locale: "en".into(), ..appearance.clone() },
+        ] {
+            assert!(invalid.validate("main").is_err());
+        }
+        let mut queue = Queue::default();
+        assert_eq!(queue.snapshot().unwrap().appearance, None);
+        queue.appearance = Some(appearance.clone());
+        assert_eq!(queue.snapshot().unwrap().appearance.as_ref(), Some(&appearance));
+        queue.pet_id = Some("amber-cat".into());
+        assert_eq!(queue.snapshot().unwrap().appearance, Some(appearance));
+    }
 
     #[test]
     fn mini_only_docks_near_a_horizontal_edge() {

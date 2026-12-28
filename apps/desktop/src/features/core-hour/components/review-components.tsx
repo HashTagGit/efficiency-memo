@@ -4,7 +4,7 @@ import { REVIEW_OUTCOMES, type ReviewOutcome } from "../review-outcome";
 
 export function ReviewMetric({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
-    <div className={`min-h-24 border-t-2 bg-surface px-4 py-3 ${tone}`}>
+    <div className={`min-h-24 rounded-lg border border-border border-t-2 bg-surface px-4 py-3 ${tone}`}>
       <dt className="text-xs leading-snug text-muted">{label}</dt>
       <dd className="mt-3 text-2xl font-semibold tabular-nums text-foreground">{value}</dd>
     </div>

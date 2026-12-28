@@ -188,3 +188,7 @@ export function usePauseHydrate(): PauseHydrateContextValue {
   if (!context) throw new Error("usePauseHydrate must be used within PauseHydrateProvider");
   return context;
 }
+
+export function useOptionalPauseHydrate(): PauseHydrateContextValue | null {
+  return useContext(PauseHydrateContext);
+}

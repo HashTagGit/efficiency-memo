@@ -182,4 +182,22 @@ describe('Sidebar', () => {
     expect(inactiveItem.className).toMatch(/text-muted/);
     expect(inactiveItem.className).toMatch(/hover:bg-\[var\(--color-sidebar-hover\)\]/);
   });
+
+  it('exposes accessible names, aria-current, and status badges when collapsed', () => {
+    render(
+      <Sidebar
+        tools={mockTools}
+        activeToolId="tool-a"
+        onToolSelect={vi.fn()}
+        isCollapsed={true}
+        onToggle={vi.fn()}
+        toolBadges={{ 'tool-a': { text: '12:00', tone: 'running', label: 'Running 12:00' } }}
+      />,
+    );
+
+    const activeItem = screen.getByTestId('sidebar-tool-item-tool-a');
+    expect(activeItem).toHaveAttribute('aria-current', 'page');
+    expect(activeItem).toHaveAttribute('aria-label', 'Tool A (Running 12:00)');
+    expect(screen.getByTestId('sidebar-tool-badge-dot-tool-a')).toBeInTheDocument();
+  });
 });

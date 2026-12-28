@@ -103,4 +103,38 @@ describe('Modal', () => {
     );
     expect(screen.getByLabelText('关闭编辑器')).toBeInTheDocument();
   });
+
+  it('traps Tab focus inside the modal and restores focus when closed', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open';
+    document.body.appendChild(trigger);
+    trigger.focus();
+
+    const { rerender } = render(
+      <Modal isOpen onClose={vi.fn()} title="Focus Trap">
+        <button type="button">First action</button>
+        <button type="button">Last action</button>
+      </Modal>,
+    );
+
+    const closeBtn = screen.getByLabelText('Close modal');
+    const lastBtn = screen.getByText('Last action');
+    expect(document.activeElement).toBe(closeBtn);
+
+    lastBtn.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+
+    closeBtn.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(lastBtn);
+
+    rerender(
+      <Modal isOpen={false} onClose={vi.fn()} title="Focus Trap">
+        <button type="button">First action</button>
+      </Modal>,
+    );
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });

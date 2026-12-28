@@ -19,20 +19,37 @@ import {
   takeAppliedRestorePreferences,
 } from "./lib/data-control";
 
+async function startDesktopPetInBackground() {
+  try {
+    if (await desktopPetEnabled()) {
+      const selection = await resolveDesktopPetSelection();
+      await updateDesktopPetWindow(selection.petId, selection.variantId);
+      await setDesktopPetEnabled(true);
+    }
+  } catch (error) {
+    console.warn("The desktop pet could not be started.", error);
+  }
+}
+
 async function bootstrap() {
   if (isTauri() && getCurrentWebviewWindow().label === "desktop-pet") {
+    initializeAppearance();
     const { DesktopPet } = await import("./components/desktop-pet");
     document.documentElement.classList.add("desktop-pet-window");
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(<DesktopPet />);
     return;
   }
+  // Apply stored appearance immediately before async IPC so light-mode startup avoids dark flash.
+  initializeAppearance();
   try {
     const restoredPreferences = await takeAppliedRestorePreferences();
-    if (restoredPreferences) applyPortablePreferences(restoredPreferences);
+    if (restoredPreferences) {
+      applyPortablePreferences(restoredPreferences);
+      initializeAppearance();
+    }
   } catch (error) {
     console.warn("Restored preferences could not be applied.", error);
   }
-  initializeAppearance();
   await setDbOnStartup();
   if (supportsWindowCloseBehavior()) {
     try {
@@ -43,16 +60,6 @@ async function bootstrap() {
   }
   await ensureLocalUser();
   await discoverTools();
-  try {
-    if (await desktopPetEnabled()) {
-      const selection = await resolveDesktopPetSelection();
-      await updateDesktopPetWindow(selection.petId, selection.variantId);
-      await setDesktopPetEnabled(true);
-    }
-  } catch (error) {
-    console.warn("The desktop pet could not be started.", error);
-  }
-
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -67,6 +74,8 @@ async function bootstrap() {
       </I18nProvider>
     </React.StrictMode>,
   );
+
+  void startDesktopPetInBackground();
 }
 
 bootstrap();

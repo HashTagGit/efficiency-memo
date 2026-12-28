@@ -193,7 +193,7 @@ export default function HistoryPage({ userId }: { userId: string }) {
     }
   };
   return (
-    <div className="mx-auto max-w-5xl space-y-6" data-testid="ch-history-page">
+    <div className="mx-auto max-w-6xl space-y-6" data-testid="ch-history-page">
       <PageHeader
         title={t("coreHour.history")}
         subtitle={view === "day"
@@ -414,6 +414,9 @@ export default function HistoryPage({ userId }: { userId: string }) {
           tags={tags}
           onClose={() => setEditorOpen(false)}
           onSaved={async () => {
+            await load();
+          }}
+          onDeleted={async () => {
             await load();
           }}
         />

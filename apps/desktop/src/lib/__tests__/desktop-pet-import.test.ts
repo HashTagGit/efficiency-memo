@@ -21,7 +21,7 @@ vi.mock("../db", () => ({
   }),
 }));
 
-import { loadDesktopPetSprite, loadImportedDesktopPets, saveImportedDesktopPet } from "../desktop-pet-catalog";
+import { deleteImportedDesktopPet, loadDesktopPetSprite, loadImportedDesktopPets, saveImportedDesktopPet } from "../desktop-pet-catalog";
 
 const THUMBNAIL = "data:image/png;base64,AA==";
 
@@ -53,6 +53,32 @@ afterEach(() => {
   state.rows = [];
   state.inserts = [];
   vi.clearAllMocks();
+});
+
+describe("deleting imported desktop pets", () => {
+  it.each(["", "amber-cat", "mole-import:seed"])("rejects %s before invoking native deletion", async (id) => {
+    await expect(deleteImportedDesktopPet(id)).rejects.toThrow();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("retains the selected variant when deleting another package", async () => {
+    const selection = { petId: "mole-import", variantId: "seed" };
+    vi.mocked(invoke).mockResolvedValueOnce({ ...selection, selectionChanged: false });
+    await expect(deleteImportedDesktopPet("solo")).resolves.toEqual({
+      selection, selectionChanged: false, windowUpdated: true,
+    });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith("delete_imported_desktop_pet", { petId: "solo" });
+  });
+
+  it.each([true, false])("reports a committed fallback when window update succeeds = %s", async (windowUpdated) => {
+    const selection = { petId: "amber-cat", variantId: null };
+    vi.mocked(invoke).mockResolvedValueOnce({ ...selection, selectionChanged: true });
+    if (!windowUpdated) vi.mocked(invoke).mockRejectedValueOnce("offline");
+    await expect(deleteImportedDesktopPet("mole-import")).resolves.toEqual({
+      selection, selectionChanged: true, windowUpdated,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("select_desktop_pet", { petId: "amber-cat" });
+  });
 });
 
 describe("imported V3 pet collections", () => {

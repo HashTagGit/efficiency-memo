@@ -88,8 +88,8 @@ function CoreHourWorkspace({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="space-y-6" data-testid="ch-dashboard">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface p-1">
+    <div className="mx-auto max-w-6xl space-y-6" data-testid="ch-dashboard">
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface/95 p-1 shadow-sm backdrop-blur-sm">
         <nav className="flex flex-wrap gap-1 text-sm" aria-label={t("coreHour.navigation")}>
             {[
               ["/tools/core-hour", t("coreHour.timer")],
@@ -104,7 +104,7 @@ function CoreHourWorkspace({ userId }: { userId: string }) {
                 key={to}
                 to={to}
                 end={to === "/tools/core-hour"}
-                className={({ isActive }) => `rounded-md px-3 py-2 font-medium transition-colors ${isActive ? "bg-accent text-background" : "text-muted hover:bg-surface-strong hover:text-foreground"}`}
+                className={({ isActive }) => `rounded-md px-3 py-2 font-medium transition-colors ${isActive ? "bg-accent text-on-accent" : "text-muted hover:bg-surface-strong hover:text-foreground"}`}
               >
                 {label}
               </NavLink>

@@ -37,6 +37,12 @@ export interface DesktopPetSelection {
   variantId: string | null;
 }
 
+export interface DeleteImportedPetResult {
+  selection: DesktopPetSelection;
+  selectionChanged: boolean;
+  windowUpdated: boolean;
+}
+
 export interface ImportedDesktopPet {
   kind: "pet";
   id: string;
@@ -244,6 +250,26 @@ export async function loadDesktopPetSelection(): Promise<DesktopPetSelection> {
 
 export function updateDesktopPetWindow(petId: string, variantId?: string | null): Promise<void> {
   return invoke("select_desktop_pet", variantId ? { petId, variantId } : { petId });
+}
+
+export async function deleteImportedDesktopPet(petId: string): Promise<DeleteImportedPetResult> {
+  if (!petId.trim() || petId.includes(":") || isBundledId(petId)) {
+    throw new Error("Invalid desktop pet package");
+  }
+  const payload = await invoke<DesktopPetSelection & { selectionChanged: boolean }>(
+    "delete_imported_desktop_pet",
+    { petId },
+  );
+  const selection = { petId: payload.petId, variantId: payload.variantId };
+  let windowUpdated = true;
+  if (payload.selectionChanged) {
+    try {
+      await updateDesktopPetWindow(payload.petId, payload.variantId);
+    } catch {
+      windowUpdated = false;
+    }
+  }
+  return { selection, selectionChanged: payload.selectionChanged, windowUpdated };
 }
 
 export async function saveDesktopPetSelection(petId: string, variantId?: string | null): Promise<void> {

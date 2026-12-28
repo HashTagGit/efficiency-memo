@@ -88,4 +88,9 @@ describe('Alert', () => {
     const alert = screen.getByTestId('alert');
     expect(alert.className).toMatch(/my-custom-class/);
   });
+
+  it('supports a localized dismissLabel', () => {
+    render(<Alert variant="info" dismissible dismissLabel="关闭提示">Body</Alert>);
+    expect(screen.getByRole('button', { name: '关闭提示' })).toBeInTheDocument();
+  });
 });

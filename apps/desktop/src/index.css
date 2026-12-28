@@ -413,9 +413,9 @@
   --color-active: var(--color-active);
 
   /* Typography */
-  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Manrope", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --font-sans: "Manrope", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-display: "Manrope", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "Cascadia Mono", "SFMono-Regular", Consolas, ui-monospace, monospace;
 
   /* Spacing */
   --spacing-sidebar: var(--sidebar-width);
@@ -491,33 +491,56 @@ body {
   }
 }
 
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--control-border) 65%, transparent) transparent;
+
+  &::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--control-border) 55%, transparent);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: var(--control-border);
+  }
+}
+
 .weekday-day-button {
-  border: 1px solid color-mix(in srgb, var(--weekday-accent) 48%, var(--control-border));
-  color: var(--weekday-accent);
+  border: 1px solid var(--control-border);
+  background-color: var(--surface);
+  color: var(--muted);
 }
 
 .weekday-day-button:hover {
-  background-color: color-mix(in srgb, var(--weekday-accent) 12%, var(--surface));
+  background-color: var(--surface-strong);
+  color: var(--foreground);
 }
 
 .weekday-day-button[data-active="true"] {
-  background-color: color-mix(in srgb, var(--weekday-accent) 20%, var(--surface));
-  box-shadow: inset 0 -2px 0 var(--weekday-accent);
-  font-weight: 700;
+  border-color: var(--accent);
+  background-color: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--foreground);
+  box-shadow: inset 0 -2px 0 var(--accent);
+  font-weight: 600;
 }
-
-.weekday-tone-0 { --weekday-accent: var(--weekday-0); }
-.weekday-tone-1 { --weekday-accent: var(--weekday-1); }
-.weekday-tone-2 { --weekday-accent: var(--weekday-2); }
-.weekday-tone-3 { --weekday-accent: var(--weekday-3); }
-.weekday-tone-4 { --weekday-accent: var(--weekday-4); }
-.weekday-tone-5 { --weekday-accent: var(--weekday-5); }
-.weekday-tone-6 { --weekday-accent: var(--weekday-6); }
 
 /* Interactive transitions */
 a,
 button,
-input {
+input,
+select,
+textarea {
   transition:
     border-color 180ms ease,
     background-color 180ms ease,

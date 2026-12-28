@@ -11,6 +11,7 @@ export interface RecentActivity {
 
 export interface TodaySession {
   id: string;
+  can_delete?: boolean;
   activity: string;
   started_at: string;
   ended_at: string;
@@ -60,13 +61,27 @@ export async function loadSessionsForDay(userId: string, now: Date): Promise<Tod
   dayStart.setHours(0, 0, 0, 0);
   const dayEnd = new Date(dayStart);
   dayEnd.setDate(dayEnd.getDate() + 1);
-  const rows = await dbSelect<Omit<TodaySession, "is_favorite" | "elapsed_seconds"> & { is_favorite: number; elapsed_seconds: number | string }>(
-    "SELECT s.id, s.activity, s.started_at, s.ended_at, s.elapsed_seconds, s.default_tag_id, t.name AS tag_name, t.color AS tag_color, (SELECT MAX(f.is_favorite) FROM ch_sessions f WHERE f.user_id = s.user_id AND f.activity = s.activity AND f.default_tag_id IS s.default_tag_id) AS is_favorite FROM ch_sessions s LEFT JOIN ch_tags t ON t.id = s.default_tag_id WHERE s.user_id = $1 AND s.ended_at IS NOT NULL AND s.started_at < $3 AND s.ended_at > $2 ORDER BY s.started_at DESC",
+  const rows = await dbSelect<Omit<TodaySession, "is_favorite" | "elapsed_seconds" | "can_delete"> & {
+    is_favorite: number;
+    elapsed_seconds: number | string;
+    can_delete?: number;
+  }>(
+    `SELECT s.id, s.activity, s.started_at, s.ended_at, s.elapsed_seconds, s.default_tag_id,
+            t.name AS tag_name, t.color AS tag_color,
+            (SELECT MAX(f.is_favorite) FROM ch_sessions f WHERE f.user_id = s.user_id AND f.activity = s.activity AND f.default_tag_id IS s.default_tag_id) AS is_favorite,
+            CASE WHEN s.ended_at IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM ch_plans p WHERE p.session_id = s.id)
+                  AND NOT EXISTS (SELECT 1 FROM aa_activity_suggestions a WHERE a.session_id = s.id)
+                 THEN 1 ELSE 0 END AS can_delete
+       FROM ch_sessions s LEFT JOIN ch_tags t ON t.id = s.default_tag_id
+      WHERE s.user_id = $1 AND s.ended_at IS NOT NULL AND s.started_at < $3 AND s.ended_at > $2
+      ORDER BY s.started_at DESC`,
     [userId, dayStart.toISOString(), dayEnd.toISOString()],
   );
   return rows.map((row) => ({
     ...row,
     elapsed_seconds: elapsedSecondsForDay(row.started_at, row.ended_at, Number(row.elapsed_seconds), now),
+    can_delete: row.can_delete === undefined ? true : Boolean(row.can_delete),
     is_favorite: Boolean(row.is_favorite),
   }));
 }

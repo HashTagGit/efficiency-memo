@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   TIMELINE_BOUNDS,
   layoutTimelineSessions,
+  resolveTimelineSplitFlags,
   snapTimelineMinute,
 } from "../timeline-layout";
 import type { TodaySession } from "../today-data";
@@ -51,5 +52,22 @@ describe("CoreHour timeline layout", () => {
   it("snaps empty-space clicks to a 15-minute start time", () => {
     expect(snapTimelineMinute(70, 360, 60)).toBe(435);
     expect(snapTimelineMinute(2000, 360, 60)).toBe(1395);
+  });
+
+  it("splits columns only when planned blocks and actual sessions visually overlap", () => {
+    const flags = resolveTimelineSplitFlags(
+      [
+        { top: 100, height: 24 },
+        { top: 200, height: 48 },
+        { top: 210, height: 30 },
+      ],
+      [
+        { top: 220, height: 24 },
+        { top: 400, height: 60 },
+      ],
+    );
+
+    expect(flags.planSplits).toEqual([false, true, true]);
+    expect(flags.sessionSplits).toEqual([true, false]);
   });
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   TIMELINE_BOUNDS,
   layoutTimelineSessions,
+  resolveTimelineSplitFlags,
   snapTimelineMinute,
 } from "../timeline-layout";
 import { layoutPlannedBlocks, type PlannedBlock } from "../planned-blocks";
@@ -114,7 +115,7 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
         />
       </div>
       <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div ref={scrollRef} className="scrollbar-hidden max-h-[34rem] overflow-auto">
+        <div ref={scrollRef} className="scrollbar-thin max-h-[34rem] overflow-auto">
           <div className="min-w-[56rem]">
             <div className="sticky top-0 z-30 grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] border-b border-border bg-surface">
               <div aria-hidden="true" />
@@ -156,6 +157,7 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
                   day,
                   HOUR_HEIGHT,
                 );
+                const { planSplits, sessionSplits } = resolveTimelineSplitFlags(dayPlans, daySessions);
                 const isToday = day === todayKey;
                 return (
                   <div
@@ -180,8 +182,10 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
                       onClick={(event) => handleCanvasClick(day, event)}
                       onKeyDown={(event) => handleCanvasKeyDown(day, event)}
                     />
-                    {dayPlans.map((item) => {
+                    {dayPlans.map((item, index) => {
                       const plan = item.plan;
+                      const split = planSplits[index];
+                      const widthPercent = split ? 48 : 98;
                       return (
                         <InteractivePlanBlock
                           key={plan.id}
@@ -196,19 +200,23 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
                           style={{
                             top: item.top,
                             height: item.height,
-                            left: `calc(${(item.lane / item.laneCount) * 48}% + 1px)`,
-                            width: `calc(${48 / item.laneCount}% - 2px)`,
+                            left: `calc(${(item.lane / item.laneCount) * widthPercent}% + 2px)`,
+                            width: `calc(${widthPercent / item.laneCount}% - 3px)`,
                           }}
                         />
                       );
                     })}
-                    {daySessions.map((item) => {
+                    {daySessions.map((item, index) => {
                       const color = item.session.tag_color ?? "var(--actual)";
                       const title = item.session.activity || t("today.unnamed");
+                      const split = sessionSplits[index];
+                      const durationMinutes = Math.round(item.session.elapsed_seconds / 60);
+                      const timeRange = `${timeFormatter.format(new Date(item.session.started_at))} – ${timeFormatter.format(new Date(item.session.ended_at))}`;
                       return (
                         <button
                           key={item.session.id}
                           type="button"
+                          title={`${title} · ${timeRange} · ${durationMinutes} ${t("coreHour.minutes")}`}
                           onClick={(event) => {
                             event.stopPropagation();
                             onEditSession(item.session);
@@ -217,7 +225,7 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
                           style={{
                             top: item.top,
                             height: item.height,
-                            left: "50%",
+                            left: split ? "50%" : "0.125rem",
                             right: "0.25rem",
                             borderLeftColor: color,
                             backgroundColor: "color-mix(in srgb, " + color + " 16%, var(--surface))",
@@ -227,9 +235,7 @@ export function WeekTimeline({ days, sessions, plans, onAddPlan, onEditPlan, onU
                           <span className="block truncate text-xs font-semibold text-foreground">{title}</span>
                           {item.height >= 34 && (
                             <span className="mt-0.5 block truncate text-[11px] tabular-nums text-muted">
-                              {timeFormatter.format(new Date(item.session.started_at))}
-                              {" – "}
-                              {timeFormatter.format(new Date(item.session.ended_at))}
+                              {timeRange}
                             </span>
                           )}
                         </button>

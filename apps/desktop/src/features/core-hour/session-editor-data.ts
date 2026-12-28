@@ -8,6 +8,30 @@ export class SessionBlockError extends Error {
   }
 }
 
+export type SessionDeleteErrorCode =
+  | "session-not-found"
+  | "active-session"
+  | "linked-plan"
+  | "linked-suggestion";
+
+export class SessionDeleteError extends Error {
+  constructor(public readonly code: SessionDeleteErrorCode) {
+    super(code);
+  }
+}
+
+export async function deleteSessionBlock(userId: string, sessionId: string): Promise<void> {
+  try {
+    await invoke<void>("delete_core_hour_session_block", { userId, sessionId });
+  } catch (error) {
+    if (error === "session-not-found" || error === "active-session"
+      || error === "linked-plan" || error === "linked-suggestion") {
+      throw new SessionDeleteError(error);
+    }
+    throw error;
+  }
+}
+
 export interface SessionBlockInput {
   id?: string;
   userId: string;

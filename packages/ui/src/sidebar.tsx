@@ -4,6 +4,15 @@ import React from 'react';
 import type { ToolManifest } from '@memo/shared';
 import { PetIcon } from './pet-icon';
 
+function HomeIcon() {
+  return (
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m3 11 9-8 9 8" />
+      <path d="M5 10v10h14V10M9 20v-6h6v6" />
+    </svg>
+  );
+}
+
 function ToolIcon({ name }: { name: string }) {
   if (name === 'paw') return <PetIcon />;
   if (name === 'clock') {
@@ -13,6 +22,12 @@ function ToolIcon({ name }: { name: string }) {
     return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3.5S6.5 9.2 6.5 14a5.5 5.5 0 0 0 11 0C17.5 9.2 12 3.5 12 3.5Z" /><path d="M9.5 15.2a2.8 2.8 0 0 0 2.5 1.6" /></svg>;
   }
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3A1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" /></svg>;
+}
+
+export interface SidebarToolBadge {
+  text?: string;
+  tone?: 'running' | 'paused' | 'attention';
+  label?: string;
 }
 
 export interface SidebarProps {
@@ -27,11 +42,13 @@ export interface SidebarProps {
   localeAriaLabel?: string;
   onLocaleToggle?: () => void;
   labels?: Partial<SidebarLabels>;
+  toolBadges?: Record<string, SidebarToolBadge | undefined>;
   className?: string;
 }
 
 export interface SidebarLabels {
   appName: string;
+  home: string;
   tools: string;
   settings: string;
   lightMode: string;
@@ -42,21 +59,32 @@ export interface SidebarLabels {
   expandSidebar: string;
   language: string;
   openHome: string;
+  openMenu: string;
+  workspace: string;
 }
 
 const defaultLabels: SidebarLabels = {
-  appName: "EfficiencyMemo",
-  tools: "Tools",
-  settings: "Settings",
-  lightMode: "Light mode",
-  darkMode: "Dark mode",
-  switchToLight: "Switch to light mode",
-  switchToDark: "Switch to dark mode",
-  collapseSidebar: "Collapse sidebar",
-  expandSidebar: "Expand sidebar",
-  language: "Language",
-  openHome: "Open Now",
+  appName: 'EfficiencyMemo',
+  home: 'Now',
+  tools: 'Tools',
+  settings: 'Settings',
+  lightMode: 'Light mode',
+  darkMode: 'Dark mode',
+  switchToLight: 'Switch to light mode',
+  switchToDark: 'Switch to dark mode',
+  collapseSidebar: 'Collapse sidebar',
+  expandSidebar: 'Expand sidebar',
+  language: 'Language',
+  openHome: 'Open Now',
+  openMenu: 'Open menu',
+  workspace: 'Workspace',
 };
+
+function badgeDotClass(tone: SidebarToolBadge['tone']): string {
+  if (tone === 'running') return 'bg-success';
+  if (tone === 'attention') return 'bg-warning';
+  return 'bg-info';
+}
 
 export function Sidebar({
   tools,
@@ -70,46 +98,39 @@ export function Sidebar({
   localeAriaLabel,
   onLocaleToggle,
   labels: labelOverrides,
+  toolBadges,
   className,
   ...rest
 }: SidebarProps) {
   const labels = { ...defaultLabels, ...labelOverrides };
+  const isHomeActive = activeToolId === 'home';
+  const themeLabel = theme === 'dark' ? labels.lightMode : labels.darkMode;
+  const themeAriaLabel = theme === 'dark' ? labels.switchToLight : labels.switchToDark;
+
   return (
     <aside
       data-testid="sidebar"
       {...rest}
       className={`
-        flex flex-col h-full bg-[var(--color-sidebar)] text-foreground
+        flex flex-col h-full border-r border-border bg-[var(--color-sidebar)] text-foreground
         transition-all duration-200 ease-in-out
         ${isCollapsed ? 'w-16' : 'w-60'}
         ${className ?? ''}
       `}
     >
-      {/* Header / Toggle */}
-      <div className="flex items-center justify-between border-b border-border p-3">
-        <button
-          type="button"
-          data-testid="sidebar-home"
-          onClick={() => onToolSelect('home')}
-          className={`flex min-w-0 flex-1 items-center rounded-md p-1 text-left text-foreground hover:bg-[var(--color-sidebar-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${activeToolId === 'home' ? 'bg-[var(--color-active)]' : ''}`}
-          data-active={activeToolId === 'home'}
-          aria-label={labels.openHome}
-          title={labels.openHome}
-        >
-          {isCollapsed ? (
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="m3 11 9-8 9 8" />
-              <path d="M5 10v10h14V10M9 20v-6h6v6" />
-            </svg>
-          ) : (
-            <span className="truncate text-sm font-semibold">{labels.appName}</span>
-          )}
-        </button>
+      {/* Header / Brand & Toggle */}
+      <div className={`flex min-h-12 items-center border-b border-border p-3 ${isCollapsed ? 'justify-center' : 'justify-between gap-2'}`}>
+        {!isCollapsed && (
+          <span className="truncate px-1 text-sm font-semibold text-foreground">
+            {labels.appName}
+          </span>
+        )}
         <button
           type="button"
           data-testid="sidebar-toggle"
           onClick={onToggle}
-          className="rounded-md p-1.5 transition-colors hover:bg-[var(--color-sidebar-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          title={isCollapsed ? labels.expandSidebar : labels.collapseSidebar}
+          className="rounded-md p-1.5 text-muted transition-colors hover:bg-[var(--color-sidebar-hover)] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           aria-label={isCollapsed ? labels.expandSidebar : labels.collapseSidebar}
         >
           <svg
@@ -129,19 +150,56 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav className="scrollbar-hidden flex-1 overflow-y-auto px-2 py-4" aria-label="Workspace">
-        {!isCollapsed && <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{labels.tools}</p>}
+      <nav className="scrollbar-hidden flex-1 overflow-y-auto px-2 py-3" aria-label={labels.workspace}>
+        <div className="mb-3">
+          <button
+            type="button"
+            data-testid="sidebar-home"
+            data-active={isHomeActive}
+            aria-current={isHomeActive ? 'page' : undefined}
+            aria-label={labels.openHome}
+            title={isCollapsed ? labels.home : labels.openHome}
+            onClick={() => onToolSelect('home')}
+            className={`
+              relative flex w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-md py-2.5 text-left
+              transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring
+              ${isHomeActive
+                ? 'bg-[var(--color-active)] text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--module-accent)]'
+                : 'text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground'
+              }
+            `}
+          >
+            <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center">
+              <HomeIcon />
+            </span>
+            <span className={`truncate text-sm font-medium transition-all duration-200 ${isCollapsed ? 'hidden' : 'block'}`}>
+              {labels.home}
+            </span>
+          </button>
+        </div>
+
+        {!isCollapsed && (
+          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+            {labels.tools}
+          </p>
+        )}
         <ul className="space-y-1">
           {tools.filter((tool) => tool.id !== 'settings').map((tool) => {
             const isActive = tool.id === activeToolId;
+            const badge = toolBadges?.[tool.id];
+            const tooltip = badge?.label ? `${tool.name} (${badge.label})` : tool.name;
             return (
               <li key={tool.id}>
                 <button
+                  type="button"
                   data-testid={`sidebar-tool-item-${tool.id}`}
                   data-active={isActive}
+                  aria-current={isActive ? 'page' : undefined}
+                  aria-label={isCollapsed ? tooltip : undefined}
+                  title={isCollapsed ? tooltip : badge?.label}
                   onClick={() => onToolSelect(tool.id)}
                   className={`
-                    relative flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left
+                    relative flex w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-md py-2.5 text-left
                     transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring
                     ${isActive
                       ? 'bg-[var(--color-active)] text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--module-accent)]'
@@ -150,19 +208,40 @@ export function Sidebar({
                   `}
                 >
                   {/* Icon */}
-                  <span className="flex-shrink-0 w-5 h-5 flex items-center justify-center">
+                  <span className="relative flex h-5 w-5 flex-shrink-0 items-center justify-center">
                     <ToolIcon name={tool.icon} />
+                    {isCollapsed && badge && (
+                      <span
+                        data-testid={`sidebar-tool-badge-dot-${tool.id}`}
+                        aria-hidden="true"
+                        className={`absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2 ring-[var(--color-sidebar)] ${badgeDotClass(badge.tone)}`}
+                      />
+                    )}
                   </span>
 
                   {/* Name */}
                   <span
                     data-testid="tool-name"
-                    className={`text-sm font-medium truncate transition-all duration-200 ${
+                    className={`min-w-0 flex-1 truncate text-sm font-medium transition-all duration-200 ${
                       isCollapsed ? 'hidden' : 'block'
                     }`}
                   >
                     {tool.name}
                   </span>
+
+                  {!isCollapsed && badge && (
+                    <span
+                      data-testid={`sidebar-tool-badge-${tool.id}`}
+                      aria-label={badge.label}
+                      className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium tabular-nums text-foreground"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full ${badgeDotClass(badge.tone)}`}
+                      />
+                      {badge.text ? <span>{badge.text}</span> : null}
+                    </span>
+                  )}
                 </button>
               </li>
             );
@@ -179,8 +258,11 @@ export function Sidebar({
               type="button"
               data-testid={`sidebar-tool-item-${tool.id}`}
               data-active={isActive}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={isCollapsed ? tool.name : undefined}
+              title={isCollapsed ? tool.name : undefined}
               onClick={() => onToolSelect(tool.id)}
-              className={`relative flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${isActive ? 'bg-[var(--color-active)] text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--module-accent)]' : 'text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground'}`}
+              className={`relative flex w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-md py-2.5 text-left transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring ${isActive ? 'bg-[var(--color-active)] text-foreground before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-[var(--module-accent)]' : 'text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground'}`}
             >
               <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center"><ToolIcon name={tool.icon} /></span>
               <span data-testid="tool-name" className={`truncate text-sm font-medium ${isCollapsed ? 'hidden' : 'block'}`}>{tool.name}</span>
@@ -192,8 +274,9 @@ export function Sidebar({
             data-testid="theme-toggle"
             type="button"
             onClick={onThemeToggle}
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-            aria-label={theme === 'dark' ? labels.switchToLight : labels.switchToDark}
+            title={isCollapsed ? themeAriaLabel : undefined}
+            className={`flex w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-md py-2.5 text-left text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
+            aria-label={themeAriaLabel}
             aria-pressed={theme === 'light'}
           >
             <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center">
@@ -203,7 +286,7 @@ export function Sidebar({
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 0 0 9.8 9.8Z" /></svg>
               )}
             </span>
-            <span className={`truncate text-sm font-medium ${isCollapsed ? 'hidden' : 'block'}`}>{theme === 'dark' ? labels.lightMode : labels.darkMode}</span>
+            <span className={`truncate text-sm font-medium ${isCollapsed ? 'hidden' : 'block'}`}>{themeLabel}</span>
           </button>
         )}
         {onLocaleToggle && localeLabel && (
@@ -211,7 +294,8 @@ export function Sidebar({
             data-testid="locale-toggle"
             type="button"
             onClick={onLocaleToggle}
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            title={isCollapsed ? `${localeAriaLabel ?? labels.language}: ${localeLabel}` : undefined}
+            className={`flex w-full items-center ${isCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} rounded-md py-2.5 text-left text-muted hover:bg-[var(--color-sidebar-hover)] hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring`}
             aria-label={localeAriaLabel ?? labels.language}
           >
             <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center text-xs font-semibold">文</span>

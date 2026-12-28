@@ -1,6 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
+import type { Palette, ResolvedTheme } from "./appearance";
 import { dbExecute, dbSelect } from "./db";
+import type { Locale } from "./i18n";
 
 export interface DesktopReminder {
   kind: "break" | "hydration" | "check-in" | "daily-review" | "weekly-review" | "preview" | "preview-break";
@@ -10,6 +12,17 @@ export interface DesktopReminder {
 
 export function supportsDesktopPet(): boolean {
   return isTauri() && /\bWindows\b/.test(navigator.userAgent);
+}
+
+export interface DesktopPetAppearance {
+  theme: ResolvedTheme;
+  palette: Palette;
+  locale: Locale;
+}
+
+export async function setDesktopPetAppearance(appearance: DesktopPetAppearance): Promise<void> {
+  if (!supportsDesktopPet()) return;
+  await invoke<void>("set_desktop_pet_appearance", { appearance });
 }
 
 export async function desktopPetEnabled(): Promise<boolean> {

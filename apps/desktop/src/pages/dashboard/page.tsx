@@ -20,9 +20,18 @@ function ToolIcon({ name }: { name: string }) {
       </svg>
     ),
     "Pause & Hydrate": (
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 3.5S6.5 9.2 6.5 14a5.5 5.5 0 0 0 11 0C17.5 9.2 12 3.5 12 3.5Z" />
         <path d="M9.5 15.2a2.8 2.8 0 0 0 2.5 1.6" />
+      </svg>
+    ),
+    "NextPlan": (
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect width="18" height="18" x="3" y="4" rx="2" />
+        <line x1="16" x2="16" y1="2" y2="6" />
+        <line x1="8" x2="8" y1="2" y2="6" />
+        <line x1="3" x2="21" y1="10" y2="10" />
+        <path d="M8 14h4M8 18h8" />
       </svg>
     ),
   };
@@ -62,7 +71,7 @@ function SummaryPanel({
   onAction: () => void;
 }) {
   return (
-    <article className={`flex min-h-48 flex-col border-l-2 bg-surface px-5 py-4 ${tone}`}>
+    <article className={`flex min-h-48 flex-col rounded-xl border border-border border-l-2 bg-surface px-5 py-4 shadow-sm ${tone}`}>
       <div className="flex items-center gap-2 text-sm font-semibold">
         <span className="flex h-7 w-7 items-center justify-center" aria-hidden="true">{icon}</span>
         <h2>{title}</h2>
@@ -105,6 +114,19 @@ function AttentionFeed({
   retryLabel: string;
   onRetry?: () => void;
 }) {
+  const isCompactClear = items.length === 0 && Boolean(statusLabel) && !onRetry && statusTone === "border-success";
+  if (isCompactClear) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border border-l-2 border-l-success bg-surface px-4 py-2.5" aria-labelledby="dashboard-attention-heading">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 id="dashboard-attention-heading" className="text-sm font-semibold text-foreground">{title}</h2>
+          <span className="text-muted" aria-hidden="true">·</span>
+          <p className="text-sm text-muted" role="status">{statusLabel}</p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="border-t border-border pt-6" aria-labelledby="dashboard-attention-heading">
       <h2 id="dashboard-attention-heading" className="text-base font-semibold text-foreground">{title}</h2>
@@ -379,7 +401,7 @@ export function DashboardPage() {
           onAction={() => navigate("/tools/core-hour")}
         />
         <SummaryPanel
-          icon={<ToolIcon name="CoreHour" />}
+          icon={<ToolIcon name="NextPlan" />}
           title={t("dashboard.nextPlan")}
           value={planValue}
           description={planDescription}

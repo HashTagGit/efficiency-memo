@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button } from "@memo/ui";
+import { Alert, Button, PageHeader } from "@memo/ui";
 import { useSession } from "../hooks/use-session";
 import { useTags } from "../hooks/use-tags";
 import type { TimerState } from "../hooks/use-timer";
@@ -83,6 +83,7 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
   const [todayDataLoaded, setTodayDataLoaded] = useState(false);
   const [todayDataError, setTodayDataError] = useState(false);
   const todayRequestRef = useRef(0);
+  const startingRef = useRef(false);
 
   const refreshToday = useCallback(async () => {
     const request = ++todayRequestRef.current;
@@ -152,22 +153,28 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
   );
 
   async function handleStart(preset?: RecentActivity) {
+    if (startingRef.current || activeSession) return;
+    startingRef.current = true;
     const nextActivity = preset?.activity ?? activity;
     const nextTagId = preset?.default_tag_id ?? (defaultTagId || null);
     const nextFavorite = preset?.is_favorite ?? favorite;
-    void requestCheckInNotifications();
-    setCompletedSession(null);
-    setActivity(nextActivity);
-    setDefaultTagId(nextTagId ?? "");
-    setFavorite(nextFavorite);
-    await startSession({
-      userId,
-      intervalMinutes,
-      activity: nextActivity,
-      defaultTagId: nextTagId,
-      favorite: nextFavorite,
-    });
-    timer.start();
+    try {
+      void requestCheckInNotifications();
+      setCompletedSession(null);
+      setActivity(nextActivity);
+      setDefaultTagId(nextTagId ?? "");
+      setFavorite(nextFavorite);
+      await startSession({
+        userId,
+        intervalMinutes,
+        activity: nextActivity,
+        defaultTagId: nextTagId,
+        favorite: nextFavorite,
+      });
+      timer.start();
+    } finally {
+      startingRef.current = false;
+    }
   }
 
   function requestEnd() {
@@ -215,50 +222,50 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
 
   return (
     <div className="mx-auto max-w-6xl space-y-6" data-testid="dashboard">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">{t("today.title")}</h1>
-          <p className="mt-1 text-sm text-muted">{dateLabel}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-4">
-          {todayDataLoaded ? (
-          <div className="w-52" aria-label={t("today.goalProgress")}>
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <span className="font-medium text-muted">{t("today.dailyGoal")}</span>
-              <span className={"tabular-nums font-semibold " + (goalReached ? "text-success" : "text-foreground")}>
-                {totalTodayMinutes} / {dailyGoalMinutes} {t("coreHour.minutes")}
-              </span>
-            </div>
-            <div
-              className="mt-2 h-2 overflow-hidden rounded-full bg-background-soft"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={dailyGoalMinutes}
-              aria-valuenow={Math.min(totalTodayMinutes, dailyGoalMinutes)}
+      <PageHeader
+        title={t("today.title")}
+        subtitle={dateLabel}
+        action={(
+          <div className="flex flex-wrap items-center gap-4">
+            {todayDataLoaded ? (
+              <div className="w-52" aria-label={t("today.goalProgress")}>
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-medium text-muted">{t("today.dailyGoal")}</span>
+                  <span className={"tabular-nums font-semibold " + (goalReached ? "text-success" : "text-foreground")}>
+                    {totalTodayMinutes} / {dailyGoalMinutes} {t("coreHour.minutes")}
+                  </span>
+                </div>
+                <div
+                  className="mt-2 h-2 overflow-hidden rounded-full bg-background-soft"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={dailyGoalMinutes}
+                  aria-valuenow={Math.min(totalTodayMinutes, dailyGoalMinutes)}
+                >
+                  <div
+                    className={"h-full rounded-full transition-[width] " + (goalReached ? "bg-success" : "bg-accent")}
+                    style={{ width: goalPercentage + "%" }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="w-52 text-sm text-muted" role="status" aria-live="polite">
+                {t(todayDataLoading ? "today.dataLoading" : "today.summaryUnavailable")}
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-2"
+              disabled={Boolean(activeSession)}
+              onClick={() => { setEditingSession(null); setEditorOpen(true); }}
             >
-              <div
-                className={"h-full rounded-full transition-[width] " + (goalReached ? "bg-success" : "bg-accent")}
-                style={{ width: goalPercentage + "%" }}
-              />
-            </div>
+              <PlusIcon />
+              {t("today.addTime")}
+            </Button>
           </div>
-          ) : (
-            <p className="w-52 text-sm text-muted" role="status" aria-live="polite">
-              {t(todayDataLoading ? "today.dataLoading" : "today.summaryUnavailable")}
-            </p>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="gap-2"
-            disabled={Boolean(activeSession)}
-            onClick={() => { setEditingSession(null); setEditorOpen(true); }}
-          >
-            <PlusIcon />
-            {t("today.addTime")}
-          </Button>
-        </div>
-      </header>
+        )}
+      />
 
       {todayDataLoaded && todayDataLoading && (
         <p className="text-sm text-muted" role="status" aria-live="polite">{t("today.dataUpdating")}</p>
@@ -306,8 +313,14 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                   <input
                     value={activity}
                     onChange={(event) => { setActivity(event.target.value); setFavorite(false); }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) {
+                        event.preventDefault();
+                        void handleStart();
+                      }
+                    }}
                     placeholder={t("today.activityPlaceholder")}
-                    className="mt-1.5 w-full rounded-md border border-control-border bg-background px-3 py-2.5 text-foreground placeholder:text-muted focus:border-focus-ring focus:outline-none focus:ring-2 focus:ring-focus-ring/20"
+                    className="mt-1.5 w-full rounded-lg border border-control-border bg-background px-3 py-2 text-foreground placeholder:text-muted focus:border-transparent focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                 </label>
                 <label className="text-sm font-medium text-foreground">
@@ -315,7 +328,7 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                   <select
                     value={defaultTagId}
                     onChange={(event) => { setDefaultTagId(event.target.value); setFavorite(false); }}
-                    className="mt-1.5 w-full rounded-md border border-control-border bg-background px-3 py-2.5 text-foreground focus:border-focus-ring focus:outline-none focus:ring-2 focus:ring-focus-ring/20"
+                    className="mt-1.5 w-full rounded-lg border border-control-border bg-background px-3 py-2 text-foreground focus:border-transparent focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   >
                     <option value="">{t("today.noTag")}</option>
                     {tags.map((tag) => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
@@ -431,6 +444,7 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                     size="icon"
                     onClick={() => void handleFavorite(item.activity, item.default_tag_id, !item.is_favorite)}
                     disabled={Boolean(activeSession)}
+                    title={activeSession ? t("today.favoriteLockedDuringSession") : (item.is_favorite ? t("today.unfavorite") : t("today.favorite"))}
                     className={"h-8 w-8 p-0 " + (item.is_favorite ? "text-accent" : "text-muted opacity-70 hover:bg-surface-strong hover:text-foreground")}
                     aria-label={item.is_favorite ? t("today.unfavorite") : t("today.favorite")}
                     aria-pressed={item.is_favorite}
@@ -441,6 +455,7 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                     size="icon"
                     onClick={() => void handleStart(item)}
                     disabled={Boolean(activeSession)}
+                    title={t("today.startActivity", { activity: item.activity })}
                     className="h-8 w-8 p-0"
                     aria-label={t("today.startActivity", { activity: item.activity })}
                   >
@@ -505,12 +520,12 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                   )}
                 </div>
                 <span className="col-start-2 row-start-1 text-sm tabular-nums text-muted sm:col-auto sm:row-auto">{Math.round(session.elapsed_seconds / 60)} {t("coreHour.minutes")}</span>
-                <div className="col-start-2 row-start-2 flex justify-self-end sm:col-auto sm:row-auto">
+                <div className="col-start-2 row-start-2 flex items-center gap-1 justify-self-end sm:col-auto sm:row-auto">
                   <Button
                     variant="ghost"
                     size="icon"
-                    disabled={Boolean(activeSession)}
-                    className="h-8 w-8 p-0 text-muted"
+                    title={t("today.edit", { activity: session.activity || t("today.unnamed") })}
+                    className="h-8 w-8 p-0 text-muted hover:bg-surface-strong hover:text-foreground"
                     onClick={() => { setEditingSession(session); setEditorOpen(true); }}
                     aria-label={t("today.edit", { activity: session.activity || t("today.unnamed") })}
                   >
@@ -521,6 +536,7 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
                     size="icon"
                     onClick={() => void handleFavorite(session.activity, session.default_tag_id, !session.is_favorite)}
                     disabled={!session.activity || Boolean(activeSession)}
+                    title={activeSession ? t("today.favoriteLockedDuringSession") : (session.is_favorite ? t("today.unfavorite") : t("today.favorite"))}
                     className={"h-8 w-8 p-0 " + (session.is_favorite ? "text-accent" : "text-muted hover:bg-surface-strong hover:text-foreground")}
                     aria-label={session.is_favorite ? t("today.unfavorite") : t("today.favorite")}
                     aria-pressed={session.is_favorite}
@@ -542,6 +558,10 @@ export function Dashboard({ userId, intervalMinutes, dailyGoalMinutes, timer }: 
           tags={tags}
           onClose={() => setEditorOpen(false)}
           onSaved={async () => { await refreshToday(); }}
+          onDeleted={async (deletedId) => {
+            if (completedSession?.id === deletedId) setCompletedSession(null);
+            await refreshToday();
+          }}
         />
       )}
     </div>

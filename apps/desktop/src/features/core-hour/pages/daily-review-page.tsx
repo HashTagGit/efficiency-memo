@@ -108,7 +108,7 @@ export default function DailyReviewPage({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7" data-testid="daily-review-page">
+    <div className="mx-auto max-w-6xl space-y-7" data-testid="daily-review-page">
       <PageHeader
         title={t("dailyReview.title")}
         subtitle={t("dailyReview.subtitle")}
@@ -171,11 +171,11 @@ export default function DailyReviewPage({ userId }: { userId: string }) {
                 {t("dailyReview.variance", { minutes: variance > 0 ? `+${variance}` : variance })}
               </p>
             </div>
-            <dl className="mt-4 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-              <ReviewMetric label={t("dailyReview.planned")} value={t("dailyReview.minutesValue", { minutes: state.plannedMinutes })} tone="border-planned" />
-              <ReviewMetric label={t("dailyReview.actual")} value={t("dailyReview.minutesValue", { minutes: state.actualMinutes })} tone="border-actual" />
-              <ReviewMetric label={t("dailyReview.breaks")} value={String(state.breakCount)} tone="border-recovery" />
-              <ReviewMetric label={t("dailyReview.hydration")} value={String(state.hydrationCount)} tone="border-hydration" />
+            <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <ReviewMetric label={t("dailyReview.planned")} value={t("dailyReview.minutesValue", { minutes: state.plannedMinutes })} tone="border-t-planned" />
+              <ReviewMetric label={t("dailyReview.actual")} value={t("dailyReview.minutesValue", { minutes: state.actualMinutes })} tone="border-t-actual" />
+              <ReviewMetric label={t("dailyReview.breaks")} value={String(state.breakCount)} tone="border-t-recovery" />
+              <ReviewMetric label={t("dailyReview.hydration")} value={String(state.hydrationCount)} tone="border-t-hydration" />
             </dl>
             <p className="mt-3 text-sm text-muted">
               {t("dailyReview.planStatus", {

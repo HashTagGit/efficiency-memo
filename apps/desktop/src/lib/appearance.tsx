@@ -105,3 +105,7 @@ export function useAppearance(): AppearanceContextValue {
   if (!context) throw new Error("useAppearance must be used within AppearanceProvider");
   return context;
 }
+
+export function useOptionalAppearance(): AppearanceContextValue | null {
+  return useContext(AppearanceContext);
+}

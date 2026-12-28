@@ -203,7 +203,10 @@ export default function InsightsPage({ userId }: { userId: string }) {
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="label" tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis domain={[0, weekChartMax]} allowDecimals={false} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={42} />
-              <Tooltip contentStyle={{ background: "var(--surface-strong)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }} />
+              <Tooltip
+                cursor={{ fill: "var(--color-active)" }}
+                contentStyle={{ background: "var(--surface-strong)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }}
+              />
               <ReferenceLine y={goalMinutes} stroke="var(--info)" strokeDasharray="4 4" />
               <Bar dataKey="minutes" name={t("coreHour.minutes")} fill="var(--accent)" radius={[3, 3, 0, 0]} />
             </BarChart>
@@ -233,24 +236,24 @@ export default function InsightsPage({ userId }: { userId: string }) {
           </label>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             [t("coreHour.total"), `${trendSummary.totalMinutes} ${t("coreHour.minutes")}`],
             [t("coreHour.activeDays"), String(trendSummary.activeDays)],
             [t("coreHour.dailyAverage"), `${trendSummary.dailyAverage} ${t("coreHour.minutes")}`],
           ].map(([label, value]) => (
-            <div key={label} className="border-t-2 border-accent bg-surface px-3 py-3">
+            <div key={label} className="rounded-lg border border-border border-t-2 border-t-accent bg-surface px-4 py-3">
               <p className="text-xs text-muted">{label}</p>
-              <p className="mt-1 text-lg font-semibold text-foreground">{value}</p>
+              <p className="mt-1 text-lg font-semibold tabular-nums text-foreground">{value}</p>
             </div>
           ))}
         </div>
 
-        <div className="mt-4 h-52 w-full" role="img" aria-label={t("coreHour.minutesPerDay")}>
+        <div className="mt-4 h-56 w-full rounded-lg border border-border bg-surface px-3 py-4" role="img" aria-label={t("coreHour.minutesPerDay")}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={trend} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-              <XAxis dataKey="label" tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} />
+              <XAxis dataKey="label" minTickGap={24} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} />
               <YAxis allowDecimals={false} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={42} />
               <Tooltip contentStyle={{ background: "var(--surface-strong)", border: "1px solid var(--border)", borderRadius: 8, color: "var(--foreground)" }} />
               <Line type="monotone" dataKey="minutes" name={t("coreHour.minutes")} stroke="var(--accent)" strokeWidth={2} dot={{ r: 2, fill: "var(--accent)" }} />

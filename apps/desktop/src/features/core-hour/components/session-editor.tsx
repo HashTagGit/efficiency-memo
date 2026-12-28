@@ -1,6 +1,11 @@
 import React, { useState } from "react";
 import { Alert, Button, Input, Modal } from "@memo/ui";
-import { saveSessionBlock, SessionBlockError } from "../session-editor-data";
+import {
+  deleteSessionBlock,
+  saveSessionBlock,
+  SessionBlockError,
+  SessionDeleteError,
+} from "../session-editor-data";
 import type { TodaySession } from "../today-data";
 import type { Tag } from "../types";
 import { useI18n } from "../../../lib/i18n";
@@ -18,6 +23,7 @@ interface SessionEditorProps {
   tags: Tag[];
   onClose: () => void;
   onSaved: () => void | Promise<void>;
+  onDeleted?: (sessionId: string) => void | Promise<void>;
 }
 
 function toLocalInput(value: Date | string): string {
@@ -25,7 +31,21 @@ function toLocalInput(value: Date | string): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-export function SessionEditor({ isOpen, userId, session, defaultDate, initialStartedAt, initialEndedAt, initialActivity, initialTagId, sourcePlanId, tags, onClose, onSaved }: SessionEditorProps) {
+export function SessionEditor({
+  isOpen,
+  userId,
+  session,
+  defaultDate,
+  initialStartedAt,
+  initialEndedAt,
+  initialActivity,
+  initialTagId,
+  sourcePlanId,
+  tags,
+  onClose,
+  onSaved,
+  onDeleted,
+}: SessionEditorProps) {
   const { t } = useI18n();
   const now = new Date();
   let defaultEnd = initialEndedAt
@@ -45,12 +65,16 @@ export function SessionEditor({ isOpen, userId, session, defaultDate, initialSta
   const [startedAt, setStartedAt] = useState(initialStartedValue);
   const [endedAt, setEndedAt] = useState(initialEndedValue);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [busy, setBusy] = useState<"save" | "delete" | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const canDelete = Boolean(session && session.can_delete === true);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setError(null);
-    setSaving(true);
+    setBusy("save");
     try {
       await saveSessionBlock({
         id: session?.id,
@@ -76,10 +100,10 @@ export function SessionEditor({ isOpen, userId, session, defaultDate, initialSta
       } else {
         setError(t("today.saveFailed"));
       }
-      setSaving(false);
+      setBusy(null);
       return;
     }
-    setSaving(false);
+    setBusy(null);
     onClose();
     try {
       await onSaved();
@@ -88,10 +112,41 @@ export function SessionEditor({ isOpen, userId, session, defaultDate, initialSta
     }
   }
 
+  async function handleDelete() {
+    if (!session || !canDelete || busy) return;
+    setError(null);
+    setBusy("delete");
+    try {
+      await deleteSessionBlock(userId, session.id);
+    } catch (caught) {
+      if (caught instanceof SessionDeleteError) {
+        setError(
+          caught.code === "session-not-found"
+            ? t("today.deleteNotFound")
+            : t("today.deleteNotAllowed"),
+        );
+      } else {
+        setError(t("today.deleteFailed"));
+      }
+      setBusy(null);
+      setConfirmingDelete(false);
+      return;
+    }
+    const deletedId = session.id;
+    setBusy(null);
+    onClose();
+    try {
+      if (onDeleted) await onDeleted(deletedId);
+      else await onSaved();
+    } catch {
+      // The database commit succeeded; the next page load will refresh the view.
+    }
+  }
+
   return (
     <Modal
       isOpen={isOpen}
-      onClose={() => { if (!saving) onClose(); }}
+      onClose={() => { if (!busy) onClose(); }}
       title={t(session ? "today.editSession" : "today.addSession")}
       closeLabel={t("today.closeEditor")}
     >
@@ -109,7 +164,7 @@ export function SessionEditor({ isOpen, userId, session, defaultDate, initialSta
           <select
             value={tagId}
             onChange={(event) => setTagId(event.target.value)}
-            className="mt-1.5 w-full rounded-md border border-control-border bg-surface px-3 py-2.5 text-foreground focus:border-focus-ring focus:outline-none focus:ring-2 focus:ring-focus-ring/20"
+            className="mt-1.5 w-full rounded-lg border border-control-border bg-surface px-3 py-2 text-foreground focus:border-transparent focus:outline-none focus:ring-2 focus:ring-focus-ring"
           >
             <option value="">{t("today.noTag")}</option>
             {session?.default_tag_id && !tags.some((tag) => tag.id === session.default_tag_id) && (
@@ -132,10 +187,41 @@ export function SessionEditor({ isOpen, userId, session, defaultDate, initialSta
             onChange={(event) => setEndedAt(event.target.value)}
           />
         </div>
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>{t("coreHour.cancel")}</Button>
-          <Button type="submit" isLoading={saving}>{t("today.saveSession")}</Button>
-        </div>
+
+        {confirmingDelete && canDelete ? (
+          <div className="rounded-lg border border-danger-border bg-danger-container p-3" role="group" aria-label={t("today.deleteSession")}>
+            <p className="text-sm text-foreground">{t("today.confirmDeleteSession")}</p>
+            <div className="mt-3 flex justify-end gap-2">
+              <Button type="button" size="sm" variant="secondary" disabled={busy !== null} onClick={() => setConfirmingDelete(false)}>
+                {t("coreHour.cancel")}
+              </Button>
+              <Button type="button" size="sm" variant="danger" isLoading={busy === "delete"} disabled={busy !== null} onClick={() => void handleDelete()}>
+                {t("coreHour.confirmDeleteAction")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+            <div>
+              {canDelete && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-danger hover:bg-danger/10 hover:text-danger"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmingDelete(true)}
+                >
+                  {t("today.deleteSession")}
+                </Button>
+              )}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" disabled={busy !== null} onClick={onClose}>{t("coreHour.cancel")}</Button>
+              <Button type="submit" isLoading={busy === "save"} disabled={busy !== null}>{t("today.saveSession")}</Button>
+            </div>
+          </div>
+        )}
       </form>
     </Modal>
   );

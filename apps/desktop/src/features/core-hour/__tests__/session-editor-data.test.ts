@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  deleteSessionBlock,
   saveSessionBlock,
+  SessionDeleteError,
 } from "../session-editor-data";
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -11,6 +13,26 @@ vi.mock("@tauri-apps/api/core", () => ({
 describe("CoreHour session editor data", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each(["session-not-found", "active-session", "linked-plan", "linked-suggestion"])(
+    "exposes %s as a typed delete error",
+    async (code) => {
+      vi.mocked(invoke).mockRejectedValueOnce(code);
+      const deletion = deleteSessionBlock("local-user", "session-1");
+      await expect(deletion).rejects.toBeInstanceOf(SessionDeleteError);
+      await expect(deletion).rejects.toMatchObject({ code });
+      expect(invoke).toHaveBeenCalledWith("delete_core_hour_session_block", {
+        userId: "local-user",
+        sessionId: "session-1",
+      });
+    },
+  );
+
+  it("propagates unexpected native failures during deletion", async () => {
+    const failure = new Error("database locked");
+    vi.mocked(invoke).mockRejectedValueOnce(failure);
+    await expect(deleteSessionBlock("local-user", "session-1")).rejects.toBe(failure);
   });
 
   it("rejects invalid and overlapping ranges before writing", async () => {

@@ -2,9 +2,14 @@ import React, { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Button } from "@memo/ui";
 import { initializeAppearance } from "../lib/appearance";
-import type { DesktopPetBehaviorPreferences, DesktopPetFocus, DesktopReminder } from "../lib/desktop-reminders";
+import type {
+  DesktopPetAppearance,
+  DesktopPetBehaviorPreferences,
+  DesktopPetFocus,
+  DesktopReminder,
+} from "../lib/desktop-reminders";
 import { DEFAULT_PET, loadDesktopPetSprite } from "../lib/desktop-pet-catalog";
-import { detectInitialLocale, translate } from "../lib/i18n";
+import { detectInitialLocale, translate, type Locale } from "../lib/i18n";
 import { PetSprite, type PetPose } from "./pet-sprite";
 import { PET_TRACKS } from "../lib/codex-pet";
 import { useDesktopPetGestures } from "./desktop-pet-gestures";
@@ -21,8 +26,23 @@ interface PetView {
   actionFailed?: boolean;
   focus?: DesktopPetFocus;
   preferences?: DesktopPetBehaviorPreferences;
+  appearance?: DesktopPetAppearance | null;
   mini?: "left" | "right" | null;
   dock?: "left" | "right" | null;
+}
+
+function applyPetAppearanceSnapshot(appearance: DesktopPetAppearance | null | undefined): Locale {
+  if (appearance) {
+    document.documentElement.dataset.theme = appearance.theme;
+    document.documentElement.dataset.palette = appearance.palette;
+    document.documentElement.style.colorScheme = appearance.theme;
+    document.documentElement.lang = appearance.locale;
+    return appearance.locale;
+  }
+  initializeAppearance();
+  const fallbackLocale = detectInitialLocale();
+  document.documentElement.lang = fallbackLocale;
+  return fallbackLocale;
 }
 
 const JUMP_DURATION = PET_TRACKS[4].reduce((sum, duration) => sum + duration, 0);
@@ -46,7 +66,7 @@ export function DesktopPet() {
   const preview = current?.kind === "preview" || current?.kind === "preview-break";
   const hydrationIcon = current?.kind === "hydration" || current?.kind === "preview";
   const iconReminder = hydrationIcon || current?.kind === "break" || current?.kind === "preview-break";
-  const locale = detectInitialLocale();
+  const locale: Locale = view.appearance?.locale ?? detectInitialLocale();
   const t = (key: string) => translate(locale, `desktopPet.${key}`);
   useDesktopPetHitTest(ready, avatar, bubble, pet.atlas, held || menuOpen);
 
@@ -54,8 +74,7 @@ export function DesktopPet() {
     let active = true;
     const onChange = new Channel<PetView>((next) => {
       if (!active) return;
-      initializeAppearance();
-      document.documentElement.lang = detectInitialLocale();
+      applyPetAppearanceSnapshot(next.appearance);
       if (next.current) setWave(0);
       setView(next);
       setReady(true);

@@ -25,6 +25,11 @@ export interface TimelineIntervalLayout {
   height: number;
 }
 
+export interface VisualVerticalBox {
+  top: number;
+  height: number;
+}
+
 export const TIMELINE_BOUNDS: TimelineBounds = {
   startMinute: 0,
   endMinute: 1440,
@@ -79,6 +84,47 @@ export function layoutTimelineSessions(
       ...layout,
     };
   });
+}
+
+/**
+ * Checks whether a block visually collides vertically with any block in the opposite track,
+ * accounting for rendered minimum pixel heights (e.g. 24px min-height on short blocks).
+ */
+export function hasVisualVerticalOverlap(
+  target: VisualVerticalBox,
+  others: readonly VisualVerticalBox[],
+): boolean {
+  const targetBottom = target.top + target.height;
+  return others.some((other) => target.top < other.top + other.height && other.top < targetBottom);
+}
+
+/**
+ * Resolves transitively connected split clusters so that when a plan cluster visually overlaps
+ * an actual session, every lane in that overlapping cluster splits cleanly into the left track
+ * while non-overlapping blocks expand across the full column width.
+ */
+export function resolveTimelineSplitFlags(
+  plans: readonly VisualVerticalBox[],
+  sessions: readonly VisualVerticalBox[],
+): { planSplits: boolean[]; sessionSplits: boolean[] } {
+  const planSplits = plans.map((plan) => hasVisualVerticalOverlap(plan, sessions));
+  // Propagate split across visually overlapping plan siblings so multi-lane clusters stay aligned.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < plans.length; i += 1) {
+      if (planSplits[i]) continue;
+      for (let j = 0; j < plans.length; j += 1) {
+        if (planSplits[j] && hasVisualVerticalOverlap(plans[i], [plans[j]])) {
+          planSplits[i] = true;
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  const sessionSplits = sessions.map((session) => hasVisualVerticalOverlap(session, plans));
+  return { planSplits, sessionSplits };
 }
 
 export function snapTimelineMinute(

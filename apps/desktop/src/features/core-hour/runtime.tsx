@@ -5,6 +5,7 @@ import { notifyCheckIn } from "./notifications";
 import { SessionProvider, useSession } from "./hooks/use-session";
 import { TagsProvider, useTags } from "./hooks/use-tags";
 import { useTimer, type TimerState } from "./hooks/use-timer";
+import type { CheckIn, Session } from "./types";
 import { shouldPromptForCheckIn, unrecordedSeconds } from "./session-math";
 
 const CoreHourTimerContext = createContext<TimerState | null>(null);
@@ -14,7 +15,16 @@ interface CoreHourLoadState {
   refresh: () => Promise<void>;
 }
 
+export interface CoreHourStatusSnapshot {
+  activeSession: Session | null;
+  pendingCheckIn: CheckIn | null;
+  timer: TimerState;
+  loading: boolean;
+  loadError: boolean;
+}
+
 const CoreHourLoadContext = createContext<CoreHourLoadState | null>(null);
+const CoreHourStatusContext = createContext<CoreHourStatusSnapshot | null>(null);
 
 function CoreHourRuntime({ children }: { children: React.ReactNode }) {
   const userId = getCurrentUser()?.id ?? null;
@@ -83,7 +93,9 @@ function CoreHourRuntime({ children }: { children: React.ReactNode }) {
   return (
     <CoreHourTimerContext.Provider value={timer}>
       <CoreHourLoadContext.Provider value={{ loading, loadError, refresh }}>
-        {children}
+        <CoreHourStatusContext.Provider value={{ activeSession, pendingCheckIn, timer, loading, loadError }}>
+          {children}
+        </CoreHourStatusContext.Provider>
       </CoreHourLoadContext.Provider>
     </CoreHourTimerContext.Provider>
   );
@@ -109,4 +121,8 @@ export function useCoreHourLoadState(): CoreHourLoadState {
   const state = useContext(CoreHourLoadContext);
   if (!state) throw new Error("useCoreHourLoadState must be used within CoreHourRuntimeProvider");
   return state;
+}
+
+export function useOptionalCoreHourStatus(): CoreHourStatusSnapshot | null {
+  return useContext(CoreHourStatusContext);
 }

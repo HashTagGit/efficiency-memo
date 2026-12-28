@@ -269,7 +269,9 @@ export interface TagsState {
   loadTags: (userId: string) => Promise<void>;
   addTag: (name: string, color: string, userId: string) => Promise<void>;
   renameTag: (id: string, name: string) => Promise<void>;
+  updateTag: (id: string, name: string, color: string) => Promise<void>;
   archiveTag: (id: string) => Promise<void>;
+  unarchiveTag: (id: string) => Promise<void>;
   activeTags: () => Tag[];
 }
 
@@ -305,14 +307,38 @@ export function TagsProvider({ children }: { children: ReactNode }) {
     setTags((existing) => existing.map((tag) => tag.id === id ? { ...tag, name, synced: false } : tag));
   }, []);
 
+  const updateTag = useCallback(async (id: string, name: string, color: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || !/^#[0-9a-fA-F]{6}$/.test(color)) throw new Error("invalid-tag");
+    const owner = tagsRef.current.find((tag) => tag.id === id)?.user_id;
+    await dbExecute(
+      "UPDATE ch_tags SET name = $1, color = $2, synced = 0 WHERE id = $3" + (owner ? " AND user_id = $4" : ""),
+      owner ? [trimmed, color, id, owner] : [trimmed, color, id],
+    );
+    setTags((existing) => existing.map((tag) => tag.id === id ? { ...tag, name: trimmed, color, synced: false } : tag));
+  }, []);
+
   const archiveTag = useCallback(async (id: string) => {
     await dbExecute("UPDATE ch_tags SET is_archived = 1, synced = 0 WHERE id = $1", [id]);
     setTags((existing) => existing.map((tag) => tag.id === id ? { ...tag, is_archived: true, synced: false } : tag));
   }, []);
 
+  const unarchiveTag = useCallback(async (id: string) => {
+    const owner = tagsRef.current.find((tag) => tag.id === id)?.user_id;
+    await dbExecute(
+      "UPDATE ch_tags SET is_archived = 0, synced = 0 WHERE id = $1" + (owner ? " AND user_id = $2" : ""),
+      owner ? [id, owner] : [id],
+    );
+    setTags((existing) => existing.map((tag) => tag.id === id ? { ...tag, is_archived: false, synced: false } : tag));
+  }, []);
+
   const activeTags = useCallback(() => tagsRef.current.filter((tag) => !tag.is_archived), []);
 
-  return <TagsContext.Provider value={{ tags, loadTags, addTag, renameTag, archiveTag, activeTags }}>{children}</TagsContext.Provider>;
+  return (
+    <TagsContext.Provider value={{ tags, loadTags, addTag, renameTag, updateTag, archiveTag, unarchiveTag, activeTags }}>
+      {children}
+    </TagsContext.Provider>
+  );
 }
 
 export function useTagsContext(): TagsState {

@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-12-28
+
+### Added
+- Planned block deletion (`delete_core_hour_planned_block`) and unlinked completed session deletion (`delete_core_hour_session_block`) with inline confirmation in CoreHour timeline/today editors.
+- Imported desktop pet package removal (`delete_imported_desktop_pet`) with atomic `amber-cat` fallback and window refresh handling.
+- Live cross-window desktop pet theme, palette, and locale synchronization (`set_desktop_pet_appearance`) over the Tauri pet view channel.
+- Tag color editing, preset color swatches, `Escape` cancel, and archived tag restoration in CoreHour Tags.
+- Global sidebar live status badges for active/paused/review-due CoreHour focus sessions and due Pause & Hydrate reminders, plus persisted sidebar collapse state.
+- Presentational `Select` component in `@memo/ui` with accessible label and error association.
+
+### Changed
+- CoreHour Day and Week timelines now expand blocks to full column width when plans and actual sessions do not visually overlap, shrink short-block resize handles with tap-to-edit fallback, restore thin themed scrollbars, and expose hover summaries.
+- Pause & Hydrate now places live Break and Hydration cards at the top of the workspace, decouples active-weekday toggles from the edited schedule day, replaces rainbow status-colored day buttons with consistent selection tokens, and displays a sticky unsaved-changes bar.
+- Activity Assist moves its save bar below Exclusions with unsaved-change and discard controls.
+- `@memo/ui` `Modal` adds Tab focus trapping, focus restoration, unique title IDs, and bounded viewport-height scrolling; `Input` links labels and error messages via `useId()`; `Sidebar` promotes `Now` to an explicit navigation item and prevents collapsed header overflow.
+- Unified CoreHour subpage container widths, sticky `on-accent` sub-navigation, `PageHeader` alignment, Recharts dark-mode hover cursor styling, Settings segmented radio controls, CJK system fallback font stack, and non-blocking post-render desktop pet startup (`minWidth: 800`, `minHeight: 560` on the main window).
+- Hardened `savePlannedBlock` and `skipPlannedBlock` against stale or deleted plan resurrection.
+
 ## [0.5.0] - 2026-11-23
 
 ### Changed

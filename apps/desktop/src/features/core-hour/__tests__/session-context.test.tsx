@@ -4,7 +4,7 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dbExecute, dbSelect } from "../../../lib/db";
-import { SessionProvider } from "../hooks/context";
+import { SessionProvider, TagsProvider, useTagsContext } from "../hooks/context";
 import { useSession } from "../hooks/use-session";
 import { writeSessionProgress } from "../session-progress";
 
@@ -12,6 +12,38 @@ vi.mock("../../../lib/db", () => ({
   dbExecute: vi.fn().mockResolvedValue(undefined),
   dbSelect: vi.fn().mockResolvedValue([]),
 }));
+
+describe("TagsProvider", () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it("updates an archived tag for its owner and restores it to active tags", async () => {
+    vi.mocked(dbSelect).mockResolvedValueOnce([{
+      id: "tag",
+      user_id: "local-user",
+      name: "Old",
+      color: "#FFFFFF",
+      is_archived: 1,
+      created_at: "2026-08-28T09:00:00.000Z",
+      synced: 1,
+    }]);
+    const { result } = renderHook(useTagsContext, { wrapper: TagsProvider });
+    await act(async () => { await result.current.loadTags("local-user"); });
+    await act(async () => { await result.current.updateTag("tag", " Focus ", "#Aabb22"); });
+    expect(dbExecute).toHaveBeenCalledWith(expect.stringContaining("AND user_id = $4"), ["Focus", "#Aabb22", "tag", "local-user"]);
+    expect(result.current.activeTags()).toEqual([]);
+    expect(result.current.tags[0]).toMatchObject({ name: "Focus", color: "#Aabb22", synced: false });
+    await act(async () => { await result.current.unarchiveTag("tag"); });
+    expect(dbExecute).toHaveBeenLastCalledWith(expect.stringContaining("AND user_id = $2"), ["tag", "local-user"]);
+    expect(result.current.activeTags()).toMatchObject([{ id: "tag", is_archived: false, synced: false }]);
+  });
+
+  it("rejects empty names and malformed colors before writing", async () => {
+    const { result } = renderHook(useTagsContext, { wrapper: TagsProvider });
+    await expect(result.current.updateTag("tag", "  ", "#123456")).rejects.toThrow();
+    await expect(result.current.updateTag("tag", "Focus", "#abc")).rejects.toThrow();
+    expect(dbExecute).not.toHaveBeenCalled();
+  });
+});
 
 describe("SessionProvider progress restoration", () => {
   beforeEach(() => {

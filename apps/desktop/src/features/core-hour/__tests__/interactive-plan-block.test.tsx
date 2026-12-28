@@ -93,4 +93,38 @@ describe("InteractivePlanBlock", () => {
     expect(onUpdate).not.toHaveBeenCalled();
     expect(onEdit).toHaveBeenCalledOnce();
   });
+
+  it("opens the plan editor when tapping a short-block resize handle without dragging", () => {
+    const onEdit = vi.fn();
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const shortPlan: PlannedBlock = {
+      ...plan,
+      started_at: "2026-08-28T09:00:00+08:00",
+      ended_at: "2026-08-28T09:15:00+08:00",
+    };
+    const view = render(
+      <div>
+        <InteractivePlanBlock
+          plan={shortPlan}
+          date="2026-08-28"
+          hourHeight={48}
+          compact
+          availableDates={["2026-08-28"]}
+          resolvePointer={(_clientX, clientY) => ({ date: "2026-08-28", minute: clientY })}
+          onEdit={onEdit}
+          onUpdate={onUpdate}
+          style={{ left: 0, width: 100 }}
+        />
+      </div>,
+    );
+
+    const startHandle = view.getByRole("button", { name: "coreHour.resizePlanStartNamed" });
+    expect(startHandle.className).toContain("h-1.5");
+    fireEvent.pointerDown(startHandle, { pointerId: 4, clientY: 540 });
+    fireEvent.pointerUp(startHandle, { pointerId: 4, clientY: 540 });
+    fireEvent.click(startHandle);
+
+    expect(onEdit).toHaveBeenCalledWith(shortPlan);
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
 });

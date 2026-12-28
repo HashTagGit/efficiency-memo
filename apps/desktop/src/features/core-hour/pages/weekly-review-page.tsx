@@ -90,7 +90,7 @@ export default function WeeklyReviewPage({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7" data-testid="weekly-review-page">
+    <div className="mx-auto max-w-6xl space-y-7" data-testid="weekly-review-page">
       <PageHeader
         title={t("weeklyReview.title")}
         subtitle={t("weeklyReview.subtitle")}
@@ -105,14 +105,14 @@ export default function WeeklyReviewPage({ userId }: { userId: string }) {
         {blockers && <Alert variant="warning" title={t("weeklyReview.resolveFirst")}><div className="space-y-3">{activeSession && <div className="flex items-center justify-between gap-3"><span>{t("dailyReview.activeSessionBlocker")}</span><Button size="sm" variant="secondary" onClick={() => navigate("/tools/core-hour")}>{t("dailyReview.openToday")}</Button></div>}{timer.uncertainInterval && <div className="flex items-center justify-between gap-3"><span>{t("dailyReview.uncertainBlocker")}</span><Button size="sm" variant="secondary" onClick={() => navigate("/tools/core-hour")}>{t("dailyReview.reviewTime")}</Button></div>}{state.pendingSuggestionCount > 0 && <div className="flex items-center justify-between gap-3"><span>{t("weeklyReview.suggestionBlocker", { count: state.pendingSuggestionCount })}</span><Button size="sm" variant="secondary" onClick={() => navigate("/tools/core-hour/assist")}>{t("dailyReview.reviewSuggestions")}</Button></div>}</div></Alert>}
         <section className="border-t border-border pt-6" aria-labelledby="weekly-review-facts-heading">
           <div className="flex flex-wrap items-baseline justify-between gap-3"><div><h2 id="weekly-review-facts-heading" className="text-base font-semibold text-foreground">{t("weeklyReview.weekFacts")}</h2><p className="mt-1 text-sm text-muted">{state.weekStartedOn}</p></div><p className="text-sm font-semibold text-actual">{t("weeklyReview.dailyCoverage", { count: state.dailyReviewCount })}</p></div>
-          <dl className="mt-4 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-            <ReviewMetric label={t("dailyReview.planned")} value={t("dailyReview.minutesValue", { minutes: state.plannedMinutes })} tone="border-planned" />
-            <ReviewMetric label={t("dailyReview.actual")} value={t("dailyReview.minutesValue", { minutes: state.actualMinutes })} tone="border-actual" />
-            <ReviewMetric label={t("weeklyReview.longestFocus")} value={t("dailyReview.minutesValue", { minutes: state.longestFocusMinutes })} tone="border-focus" />
-            <ReviewMetric label={t("weeklyReview.sessions")} value={String(state.sessionCount)} tone="border-suggested" />
-            <ReviewMetric label={t("dailyReview.breaks")} value={String(state.breakCount)} tone="border-recovery" />
-            <ReviewMetric label={t("dailyReview.hydration")} value={String(state.hydrationCount)} tone="border-hydration" />
-            <ReviewMetric label={t("weeklyReview.planCompletion")} value={`${state.completedPlanCount}/${state.planCount}`} tone="border-privacy" />
+          <dl className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <ReviewMetric label={t("dailyReview.planned")} value={t("dailyReview.minutesValue", { minutes: state.plannedMinutes })} tone="border-t-planned" />
+            <ReviewMetric label={t("dailyReview.actual")} value={t("dailyReview.minutesValue", { minutes: state.actualMinutes })} tone="border-t-actual" />
+            <ReviewMetric label={t("weeklyReview.longestFocus")} value={t("dailyReview.minutesValue", { minutes: state.longestFocusMinutes })} tone="border-t-focus" />
+            <ReviewMetric label={t("weeklyReview.sessions")} value={String(state.sessionCount)} tone="border-t-suggested" />
+            <ReviewMetric label={t("dailyReview.breaks")} value={String(state.breakCount)} tone="border-t-recovery" />
+            <ReviewMetric label={t("dailyReview.hydration")} value={String(state.hydrationCount)} tone="border-t-hydration" />
+            <ReviewMetric label={t("weeklyReview.planCompletion")} value={`${state.completedPlanCount}/${state.planCount}`} tone="border-t-privacy" />
           </dl>
           <p className="mt-3 text-sm text-muted">{t("dailyReview.planStatus", { total: state.planCount, completed: state.completedPlanCount, skipped: state.skippedPlanCount, pending: state.pendingPlanCount })}</p>
         </section>

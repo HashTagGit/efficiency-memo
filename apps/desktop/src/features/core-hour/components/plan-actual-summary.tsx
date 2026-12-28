@@ -14,10 +14,10 @@ export function PlanActualSummary({ summary }: PlanActualSummaryProps) {
     : `${summary.completionRate}%`;
   const variance = `${summary.varianceMinutes > 0 ? "+" : ""}${summary.varianceMinutes} ${minutes}`;
   const metrics = [
-    { label: t("coreHour.plannedMinutes"), value: `${summary.plannedMinutes} ${minutes}`, tone: "border-t-2 border-dashed border-planned text-planned" },
-    { label: t("coreHour.actualMinutes"), value: `${summary.actualMinutes} ${minutes}`, tone: "border-t-2 border-solid border-actual text-actual" },
-    { label: t("coreHour.planCompletion"), value: completion, tone: "border-t-2 border-dotted border-focus text-focus" },
-    { label: t("coreHour.planVariance"), value: variance, tone: "border-t-4 border-double border-suggested text-suggested" },
+    { label: t("coreHour.plannedMinutes"), value: `${summary.plannedMinutes} ${minutes}`, tone: "border-t-planned text-planned" },
+    { label: t("coreHour.actualMinutes"), value: `${summary.actualMinutes} ${minutes}`, tone: "border-t-actual text-actual" },
+    { label: t("coreHour.planCompletion"), value: completion, tone: "border-t-focus text-focus" },
+    { label: t("coreHour.planVariance"), value: variance, tone: "border-t-suggested text-suggested" },
   ];
 
   return (
@@ -25,9 +25,9 @@ export function PlanActualSummary({ summary }: PlanActualSummaryProps) {
       <h2 id="plan-actual-review-heading" className="text-base font-semibold text-foreground">
         {t("coreHour.planActualReview")}
       </h2>
-      <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {metrics.map((metric) => (
-          <div key={metric.label} className={`min-h-24 bg-surface px-3 py-3 ${metric.tone}`}>
+          <div key={metric.label} className={`min-h-24 rounded-lg border border-border border-t-2 bg-surface px-4 py-3 ${metric.tone}`}>
             <dt className="text-xs text-muted">{metric.label}</dt>
             <dd className="mt-2 text-lg font-semibold tabular-nums">{metric.value}</dd>
           </div>

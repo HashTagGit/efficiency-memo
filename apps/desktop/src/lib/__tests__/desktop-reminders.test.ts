@@ -4,7 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { isPermissionGranted, sendNotification } from "@tauri-apps/plugin-notification";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbSelect } from "../db";
-import { canDeliverDesktopReminder, deliverDesktopReminder, type DesktopReminder } from "../desktop-reminders";
+import { canDeliverDesktopReminder, deliverDesktopReminder, setDesktopPetAppearance, type DesktopReminder } from "../desktop-reminders";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: vi.fn() }));
 vi.mock("@tauri-apps/plugin-notification", () => ({ isPermissionGranted: vi.fn(), sendNotification: vi.fn() }));
@@ -21,6 +21,21 @@ beforeEach(() => {
 });
 
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); });
+
+describe("desktop pet appearance", () => {
+  const appearance = { theme: "dark", palette: "canopy", locale: "zh-CN" } as const;
+
+  it("sends resolved appearance and locale to the pet queue", async () => {
+    await setDesktopPetAppearance(appearance);
+    expect(invoke).toHaveBeenCalledWith("set_desktop_pet_appearance", { appearance });
+  });
+
+  it("skips native calls when the desktop pet is unsupported", async () => {
+    vi.mocked(isTauri).mockReturnValue(false);
+    await setDesktopPetAppearance(appearance);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+});
 
 describe("desktop reminder delivery", () => {
   it("uses the pet for existing Windows profiles even without native notification permission", async () => {

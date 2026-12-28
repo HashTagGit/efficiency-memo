@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   TIMELINE_BOUNDS,
   layoutTimelineSessions,
+  resolveTimelineSplitFlags,
   snapTimelineMinute,
 } from "../timeline-layout";
 import type { TodaySession } from "../today-data";
@@ -90,6 +91,7 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
   const bounds = TIMELINE_BOUNDS;
   const layout = layoutTimelineSessions(sessions, date, HOUR_HEIGHT);
   const planLayout = layoutPlannedBlocks(plans, date, HOUR_HEIGHT);
+  const { planSplits, sessionSplits } = resolveTimelineSplitFlags(planLayout, layout);
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
@@ -147,6 +149,8 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
     };
   }
 
+  const trackWidthExpr = "(100% - 5.75rem)";
+
   return (
     <section aria-labelledby="timeline-heading">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
@@ -162,7 +166,7 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
         />
       </div>
       <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-        <div ref={scrollRef} className="scrollbar-hidden max-h-[34rem] overflow-auto">
+        <div ref={scrollRef} className="scrollbar-thin max-h-[34rem] overflow-auto">
           <div ref={canvasRef} className="relative min-w-[28rem]" style={{ height: canvasHeight }}>
             {hours.map((hour, index) => (
               <div
@@ -183,7 +187,9 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
               tabIndex={0}
               aria-label={t("coreHour.addPlan")}
             />
-            {planLayout.map((item) => {
+            {planLayout.map((item, index) => {
+              const split = planSplits[index];
+              const fraction = split ? 0.48 : 1;
               return (
                 <InteractivePlanBlock
                   key={item.plan.id}
@@ -197,18 +203,23 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
                   style={{
                     top: item.top,
                     height: item.height,
-                    left: `calc(4.75rem + ${(item.lane / item.laneCount) * 43}%)`,
-                    width: `calc(${43 / item.laneCount}% - 2px)`,
+                    left: `calc(4.75rem + ${trackWidthExpr} * ${(item.lane / item.laneCount) * fraction})`,
+                    width: `calc(${trackWidthExpr} * ${fraction / item.laneCount} - 2px)`,
                   }}
                 />
               );
             })}
-            {layout.map((item) => {
+            {layout.map((item, index) => {
               const color = item.session.tag_color ?? "var(--actual)";
+              const split = sessionSplits[index];
+              const activityName = item.session.activity || t("today.unnamed");
+              const durationMinutes = Math.round(item.session.elapsed_seconds / 60);
+              const timeSummary = `${formatter.format(new Date(item.session.started_at))} – ${formatter.format(new Date(item.session.ended_at))} · ${durationMinutes} ${t("coreHour.minutes")}`;
               return (
                 <button
                   key={item.session.id}
                   type="button"
+                  title={`${activityName} · ${timeSummary}`}
                   onClick={(event) => {
                     event.stopPropagation();
                     onEditSession(item.session);
@@ -217,22 +228,18 @@ export function DayTimeline({ date, sessions, plans, onAddPlan, onEditPlan, onUp
                   style={{
                     top: item.top,
                     height: item.height,
-                    left: "calc(4.75rem + 45%)",
+                    left: split ? `calc(4.75rem + ${trackWidthExpr} * 0.5)` : "4.75rem",
                     borderLeftColor: color,
                     backgroundColor: "color-mix(in srgb, " + color + " 14%, var(--surface))",
                   }}
-                  aria-label={t("timeline.edit", { activity: item.session.activity || t("today.unnamed") })}
+                  aria-label={t("timeline.edit", { activity: activityName })}
                 >
                   <span className="block truncate text-sm font-semibold text-foreground">
-                    {item.session.activity || t("today.unnamed")}
+                    {activityName}
                   </span>
                   {item.height >= 38 && (
                     <span className="mt-0.5 block truncate text-xs text-muted">
-                      {formatter.format(new Date(item.session.started_at))}
-                      {" – "}
-                      {formatter.format(new Date(item.session.ended_at))}
-                      {" · "}
-                      {Math.round(item.session.elapsed_seconds / 60)} {t("coreHour.minutes")}
+                      {timeSummary}
                     </span>
                   )}
                 </button>

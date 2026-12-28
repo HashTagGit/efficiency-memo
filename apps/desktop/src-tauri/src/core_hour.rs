@@ -1,5 +1,5 @@
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 
@@ -79,15 +79,19 @@ pub(crate) fn save_session_block_in_transaction(
     }
 
     let existing_elapsed = if let Some(session_id) = input.id.as_deref() {
-        transaction
+        let (elapsed, ended) = transaction
             .query_row(
-                "SELECT elapsed_seconds FROM ch_sessions WHERE id = ?1 AND user_id = ?2",
+                "SELECT elapsed_seconds, ended_at IS NOT NULL FROM ch_sessions WHERE id = ?1 AND user_id = ?2",
                 params![session_id, input.user_id],
-                |row| row.get(0),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
             )
             .optional()
             .map_err(|error| error.to_string())?
-            .ok_or_else(|| "not-found".to_string())?
+            .ok_or_else(|| "not-found".to_string())?;
+        if !ended {
+            return Err("active-session".to_string());
+        }
+        elapsed
     } else {
         duration_seconds
     };
@@ -283,19 +287,32 @@ pub(crate) fn save_session_block_in_transaction(
     Ok(session_id)
 }
 
+fn begin_write(connection: &mut Connection) -> Result<Transaction<'_>, String> {
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|error| error.to_string())?;
+    connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())
+}
+
 fn save_session_block(
     input: SessionBlockInput,
     connection: &mut Connection,
 ) -> Result<String, String> {
-    connection
-        .execute_batch("PRAGMA foreign_keys = ON;")
-        .map_err(|error| error.to_string())?;
-    let transaction = connection
-        .transaction()
-        .map_err(|error| error.to_string())?;
+    let transaction = begin_write(connection)?;
     let session_id = save_session_block_in_transaction(input, &transaction)?;
     transaction.commit().map_err(|error| error.to_string())?;
     Ok(session_id)
+}
+
+fn open_database(app: &AppHandle) -> Result<Connection, String> {
+    let db_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?
+        .join(DB_FILENAME);
+    Connection::open(db_path).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -303,18 +320,94 @@ pub(crate) fn save_core_hour_session_block(
     input: SessionBlockInput,
     app: AppHandle,
 ) -> Result<String, String> {
-    let db_path = app
-        .path()
-        .app_config_dir()
+    save_session_block(input, &mut open_database(&app)?)
+}
+
+fn main_window_database(window: &tauri::WebviewWindow) -> Result<Connection, String> {
+    if window.label() != "main" {
+        return Err("Expected the main window".into());
+    }
+    open_database(window.app_handle())
+}
+
+fn delete_planned_block(connection: &mut Connection, user_id: &str, plan_id: &str) -> Result<(), String> {
+    let transaction = begin_write(connection)?;
+    let deleted = transaction
+        .execute(
+            "DELETE FROM ch_plans WHERE id = ?1 AND user_id = ?2 AND status = 'planned' AND session_id IS NULL",
+            params![plan_id, user_id],
+        )
+        .map_err(|error| error.to_string())?;
+    if deleted == 0 {
+        return Err("plan-not-available".into());
+    }
+    transaction.commit().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn delete_core_hour_planned_block(
+    window: tauri::WebviewWindow,
+    user_id: String,
+    plan_id: String,
+) -> Result<(), String> {
+    delete_planned_block(&mut main_window_database(&window)?, &user_id, &plan_id)
+}
+
+fn delete_session_block(connection: &mut Connection, user_id: &str, session_id: &str) -> Result<(), String> {
+    let transaction = begin_write(connection)?;
+    let ended_at: Option<String> = transaction
+        .query_row(
+            "SELECT ended_at FROM ch_sessions WHERE id = ?1 AND user_id = ?2",
+            params![session_id, user_id],
+            |row| row.get(0),
+        )
+        .optional()
         .map_err(|error| error.to_string())?
-        .join(DB_FILENAME);
-    let mut connection = Connection::open(db_path).map_err(|error| error.to_string())?;
-    save_session_block(input, &mut connection)
+        .ok_or_else(|| "session-not-found".to_string())?;
+    if ended_at.is_none() {
+        return Err("active-session".into());
+    }
+    let linked_plan: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM ch_plans WHERE session_id = ?1)",
+            [session_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if linked_plan {
+        return Err("linked-plan".into());
+    }
+    let linked_suggestion: bool = transaction
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM aa_activity_suggestions WHERE session_id = ?1)",
+            [session_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    if linked_suggestion {
+        return Err("linked-suggestion".into());
+    }
+    transaction
+        .execute(
+            "DELETE FROM ch_sessions WHERE id = ?1 AND user_id = ?2",
+            params![session_id, user_id],
+        )
+        .map_err(|error| error.to_string())?;
+    transaction.commit().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn delete_core_hour_session_block(
+    window: tauri::WebviewWindow,
+    user_id: String,
+    session_id: String,
+) -> Result<(), String> {
+    delete_session_block(&mut main_window_database(&window)?, &user_id, &session_id)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{redistribute_durations, save_session_block, SessionBlockInput};
+    use super::{delete_planned_block, delete_session_block, redistribute_durations, save_session_block, SessionBlockInput};
     use rusqlite::{params, Connection};
 
     fn test_connection() -> Connection {
@@ -328,11 +421,11 @@ mod tests {
                     activity TEXT NOT NULL, default_tag_id TEXT, is_favorite INTEGER NOT NULL, synced INTEGER NOT NULL
                 );
                 CREATE TABLE ch_check_ins (
-                    id TEXT PRIMARY KEY, session_id TEXT NOT NULL, checked_at TEXT NOT NULL,
+                    id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ch_sessions(id) ON DELETE CASCADE, checked_at TEXT NOT NULL,
                     skipped INTEGER NOT NULL, note TEXT NOT NULL, duration_seconds INTEGER NOT NULL, synced INTEGER NOT NULL
                 );
                 CREATE TABLE ch_check_in_entries (
-                    id TEXT PRIMARY KEY, check_in_id TEXT NOT NULL, tag_id TEXT NOT NULL,
+                    id TEXT PRIMARY KEY, check_in_id TEXT NOT NULL REFERENCES ch_check_ins(id) ON DELETE CASCADE, tag_id TEXT NOT NULL,
                     percentage INTEGER NOT NULL, synced INTEGER NOT NULL
                 );
                 CREATE TABLE ch_tags (
@@ -344,6 +437,7 @@ mod tests {
                     status TEXT NOT NULL, session_id TEXT, created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL, synced INTEGER NOT NULL
                 );
+                CREATE TABLE aa_activity_suggestions (session_id TEXT);
                 INSERT INTO ch_tags VALUES ('tag-1', 'local-user', 0);
                 ",
             )
@@ -368,6 +462,83 @@ mod tests {
             new_entry_id: "new-entry".to_string(),
             source_plan_id: None,
         }
+    }
+
+    #[test]
+    fn only_the_owner_can_delete_an_unlinked_pending_plan_once() {
+        let mut connection = test_connection();
+        connection.execute_batch(
+            "INSERT INTO ch_plans VALUES
+             ('pending', 'local-user', 'Plan', NULL, 'a', 'b', 'planned', NULL, 'a', 'a', 0),
+             ('skipped', 'local-user', 'Plan', NULL, 'a', 'b', 'skipped', NULL, 'a', 'a', 0),
+             ('linked', 'local-user', 'Plan', NULL, 'a', 'b', 'planned', 's', 'a', 'a', 0);",
+        ).unwrap();
+        for (user, plan) in [("other", "pending"), ("local-user", "skipped"), ("local-user", "linked")] {
+            assert_eq!(
+                delete_planned_block(&mut connection, user, plan),
+                Err("plan-not-available".into())
+            );
+        }
+        delete_planned_block(&mut connection, "local-user", "pending").unwrap();
+        assert_eq!(
+            delete_planned_block(&mut connection, "local-user", "pending"),
+            Err("plan-not-available".into())
+        );
+        let count: i64 = connection.query_row("SELECT COUNT(*) FROM ch_plans", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn active_sessions_reject_manual_edits_and_deletion() {
+        let mut connection = test_connection();
+        connection.execute_batch(
+            "INSERT INTO ch_sessions VALUES ('live', 'local-user', 'a', NULL, 30, 0, 'Live', NULL, 0, 0);",
+        ).unwrap();
+        for adjust in [false, true] {
+            assert_eq!(
+                save_session_block(input(Some("live"), adjust), &mut connection),
+                Err("active-session".into())
+            );
+        }
+        assert_eq!(
+            delete_session_block(&mut connection, "local-user", "live"),
+            Err("active-session".into())
+        );
+    }
+
+    #[test]
+    fn session_deletion_checks_ownership_and_links_before_cascading() {
+        let mut connection = test_connection();
+        let id = save_session_block(input(None, true), &mut connection).unwrap();
+        assert_eq!(
+            delete_session_block(&mut connection, "other", &id),
+            Err("session-not-found".into())
+        );
+        connection.execute_batch(
+            "INSERT INTO ch_plans VALUES ('p', 'local-user', 'Plan', NULL, 'a', 'b', 'completed', 'new-session', 'a', 'a', 0);
+             INSERT INTO aa_activity_suggestions VALUES ('new-session');",
+        ).unwrap();
+        assert_eq!(
+            delete_session_block(&mut connection, "local-user", &id),
+            Err("linked-plan".into())
+        );
+        connection.execute("DELETE FROM ch_plans", []).unwrap();
+        assert_eq!(
+            delete_session_block(&mut connection, "local-user", &id),
+            Err("linked-suggestion".into())
+        );
+        connection.execute("DELETE FROM aa_activity_suggestions", []).unwrap();
+        delete_session_block(&mut connection, "local-user", &id).unwrap();
+        let counts: (i64, i64, i64) = connection.query_row(
+            "SELECT (SELECT COUNT(*) FROM ch_sessions), (SELECT COUNT(*) FROM ch_check_ins), (SELECT COUNT(*) FROM ch_check_in_entries)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).unwrap();
+        assert_eq!(counts, (0, 0, 0));
+        assert_eq!(
+            delete_session_block(&mut connection, "local-user", &id),
+            Err("session-not-found".into())
+        );
     }
 
     #[test]

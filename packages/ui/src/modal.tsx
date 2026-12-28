@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useId, useRef } from 'react';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -11,24 +11,80 @@ export interface ModalProps {
   className?: string;
 }
 
-export function Modal({ isOpen, onClose, title, closeLabel = "Close modal", children, className, ...rest }: ModalProps) {
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not(:disabled)',
+  'textarea:not(:disabled)',
+  'input:not(:disabled)',
+  'select:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+export function Modal({
+  isOpen,
+  onClose,
+  title,
+  closeLabel = 'Close modal',
+  children,
+  className,
+  ...rest
+}: ModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.stopPropagation();
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        );
+        if (focusable.length === 0) {
+          e.preventDefault();
+          dialogRef.current.focus();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey) {
+          if (!active || active === first || !dialogRef.current.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (!active || active === last || !dialogRef.current.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     },
-    [onClose]
+    [onClose],
   );
 
   useEffect(() => {
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
+    if (!isOpen) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.addEventListener('keydown', handleKeyDown);
+    document.body.style.overflow = 'hidden';
+
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) {
+      const firstFocusable = dialog.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      (firstFocusable ?? dialog).focus();
     }
+
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = '';
+      if (previousFocusRef.current && previousFocusRef.current.isConnected) {
+        previousFocusRef.current.focus();
+      }
     };
   }, [isOpen, handleKeyDown]);
 
@@ -46,18 +102,20 @@ export function Modal({ isOpen, onClose, title, closeLabel = "Close modal", chil
 
       {/* Dialog */}
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="modal-title"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         data-testid="modal"
-        className={`relative z-10 w-full max-w-lg mx-4 bg-surface-strong border border-border rounded-2xl shadow-2xl transform transition-all duration-200 scale-100 opacity-100${className ? ` ${className}` : ''}`}
+        className={`relative z-10 mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-2xl border border-border bg-surface-strong shadow-2xl transform transition-all duration-200 scale-100 opacity-100 focus:outline-none${className ? ` ${className}` : ''}`}
         onClick={(e) => e.stopPropagation()}
         {...rest}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-6 py-4">
           <h2
-            id="modal-title"
+            id={titleId}
             className="text-lg font-semibold text-foreground"
           >
             {title}
@@ -65,7 +123,7 @@ export function Modal({ isOpen, onClose, title, closeLabel = "Close modal", chil
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-muted hover:text-foreground hover:bg-surface transition-colors"
+            className="rounded-lg p-1.5 text-muted hover:bg-surface hover:text-foreground transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             aria-label={closeLabel}
           >
             <svg
@@ -84,7 +142,7 @@ export function Modal({ isOpen, onClose, title, closeLabel = "Close modal", chil
         </div>
 
         {/* Body */}
-        <div className="px-6 py-4">{children}</div>
+        <div className="scrollbar-thin overflow-y-auto px-6 py-4">{children}</div>
       </div>
     </div>
   );

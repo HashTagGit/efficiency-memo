@@ -98,8 +98,9 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl" data-testid="ch-settings-page">
+    <div className="mx-auto max-w-6xl" data-testid="ch-settings-page">
       <PageHeader title={t("coreHour.settings")} subtitle={t("settings.description")} />
+      <div className="max-w-2xl">
       {loadError && <Alert variant="error"><p>{t("settings.loadError")}</p><Button className="mt-3" size="sm" variant="secondary" disabled={loading} onClick={() => { setLoading(true); setLoadError(false); setReloadKey((value) => value + 1); }}>{t("coreHour.retry")}</Button></Alert>}
       {saveError && <Alert variant="error">{t("settings.saveError")}</Alert>}
       {loading && <p className="text-sm text-muted" role="status">{t("settings.loading")}</p>}
@@ -179,6 +180,7 @@ export default function SettingsPage() {
       <div className="flex items-center gap-3 border-t border-border pt-5">
         <Button type="button" isLoading={saving} disabled={loading || loadError} onClick={() => void save()} data-testid="ch-save-settings">{t("coreHour.save")}</Button>
         {saved && <span className="text-sm text-success">{t("coreHour.saved")}</span>}
+      </div>
       </div>
     </div>
   );

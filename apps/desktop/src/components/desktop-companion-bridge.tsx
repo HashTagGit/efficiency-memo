@@ -12,7 +12,14 @@ import { usePauseHydrate } from "../features/pause-hydrate/context";
 import { effectiveReminderDueAt } from "../features/pause-hydrate/reminder-logic";
 import type { ReminderAction, ReminderKind, ReminderState } from "../features/pause-hydrate/types";
 import { getCurrentUser } from "../lib/auth";
-import { saveDesktopPetPosition, supportsDesktopPet, type DesktopPetFocus, type DesktopPetPosition } from "../lib/desktop-reminders";
+import { useOptionalAppearance } from "../lib/appearance";
+import {
+  saveDesktopPetPosition,
+  setDesktopPetAppearance,
+  supportsDesktopPet,
+  type DesktopPetFocus,
+  type DesktopPetPosition,
+} from "../lib/desktop-reminders";
 import { useI18n } from "../lib/i18n";
 
 type FocusCommand = "primary-focus" | "start-stop-focus" | "end-focus";
@@ -70,6 +77,7 @@ export function resolveDesktopPetFocus(state: {
 export function DesktopCompanionBridge() {
   const navigate = useNavigate();
   const { locale, t } = useI18n();
+  const appearance = useOptionalAppearance();
   const timer = useCoreHourTimer();
   const { activeSession, pendingCheckIn, startSession, endSession } = useSession();
   const {
@@ -92,6 +100,15 @@ export function DesktopCompanionBridge() {
     updatingPetFocus.current = updatingPetFocus.current.then(() => invoke<void>("set_desktop_pet_focus", { focus: petFocus }))
       .catch((error) => console.warn("Desktop pet focus state could not be updated.", error));
   }, [petFocus]);
+
+  useEffect(() => {
+    if (!supportsDesktopPet() || !appearance) return;
+    void setDesktopPetAppearance({
+      theme: appearance.theme,
+      palette: appearance.palette,
+      locale,
+    }).catch((error) => console.warn("Desktop pet appearance could not be updated.", error));
+  }, [appearance, appearance?.palette, appearance?.theme, locale]);
   const timeFormatter = useMemo(
     () => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }),
     [locale],

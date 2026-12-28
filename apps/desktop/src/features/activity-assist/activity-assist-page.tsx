@@ -175,7 +175,7 @@ export default function ActivityAssistPage({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7" data-testid="activity-assist-page">
+    <div className="mx-auto max-w-6xl space-y-7" data-testid="activity-assist-page">
       <PageHeader title={t("activityAssist.title")} subtitle={t("activityAssist.subtitle")} />
 
       <Alert variant="info" title={t("activityAssist.privacyTitle")}>
@@ -243,7 +243,7 @@ export default function ActivityAssistPage({ userId }: { userId: string }) {
             )}
           </section>
 
-          <section className="space-y-5" aria-labelledby="activity-assist-settings-heading">
+          <section className="space-y-5 border-t border-border pt-6" aria-labelledby="activity-assist-settings-heading">
             <div>
               <h2 id="activity-assist-settings-heading" className="text-base font-semibold text-foreground">{t("activityAssist.collection")}</h2>
               <p className="mt-1 text-sm text-muted">{t("activityAssist.collectionHint")}</p>
@@ -280,7 +280,6 @@ export default function ActivityAssistPage({ userId }: { userId: string }) {
                 </select>
               </label>
             </div>
-            <Button isLoading={saving} disabled={!dirty} onClick={() => void save()}>{t("activityAssist.save")}</Button>
           </section>
 
           <section className="border-t border-border pt-6" aria-labelledby="activity-assist-exclusions-heading">
@@ -313,6 +312,36 @@ export default function ActivityAssistPage({ userId }: { userId: string }) {
               </ul>
             )}
           </section>
+
+          <div
+            className={dirty
+              ? "sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/50 bg-surface-strong px-4 py-3 shadow-md"
+              : "flex items-center gap-3"}
+          >
+            {dirty && (
+              <p className="text-sm font-medium text-foreground" role="status" aria-live="polite">
+                {t("activityAssist.unsavedChanges")}
+              </p>
+            )}
+            <div className="flex items-center gap-2">
+              {dirty && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => {
+                    setPreferences(state.preferences);
+                    setExclusions(state.exclusions);
+                    setDirty(false);
+                    setOperationError(false);
+                  }}
+                >
+                  {t("activityAssist.discardChanges")}
+                </Button>
+              )}
+              <Button isLoading={saving} disabled={!dirty} onClick={() => void save()}>{t("activityAssist.save")}</Button>
+            </div>
+          </div>
 
           <section className="border-t border-border pt-6" aria-labelledby="activity-assist-samples-heading">
             <div className="flex flex-wrap items-center justify-between gap-3">
